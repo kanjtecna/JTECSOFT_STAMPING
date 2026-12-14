@@ -19,7 +19,7 @@
 - Ghi dữ liệu thử nghiệm vào jtecweb2; không ghi STOCKMANAGEMENT production.
 - Một connection string trung tâm trỏ jtecweb2; đọc SmartManagement bằng tên database 3 phần nếu cùng SQL Server instance.
 - Metadata ghép phương án B theo từng record: latest TimeInput <= Record_st._date.
-- Chỉ thêm sáu cột SV vào dbo.temp_report_seltec_dap.
+- Chỉ thêm SVMetadataID + sáu cột SV vào dbo.temp_report_seltec_dap.
 - Machine dùng cột machine hiện hữu; không thêm SVMachine.
 - Chỉ xuất CSV; chưa Excel.
 - Không dùng CLRMD/MemoryReaderHelper.
@@ -28,14 +28,14 @@
 ## Các ràng buộc bắt buộc
 
 - Timer1 phải đặt Interval = 100 ms tường minh.
-- Timer1 chỉ phát hiện/chụp snapshot; không query SQL, parse dài hoặc upload trên UI thread.
-- Snapshot có tên duy nhất và không overwrite.
+- Timer1 100 ms chỉ theo dõi file ổn định và rename-first; worker tuần tự thực hiện parse/SQL/CSV/archive nền.
+- Rename temp.bin trong cùng thư mục thành file có timestamp + Machine + token duy nhất; chỉ xử lý file đã rename.
 - Parser dùng ReadExactly-style, validate header/record/type/CRC.
 - Metadata query batch theo khoảng thời gian file, không query từng record.
 - Transaction theo toàn file; retry idempotent.
 - SQL parameterized; connection string tập trung.
 - SQL source query lỗi: giữ snapshot và retry, không coi là no metadata.
-- Không xóa temp.bin nếu source đổi sau snapshot.
+- Không xóa temp.bin cố định. Chỉ tiếp nhận bằng File.Move khi file ổn định, không còn writer đang mở theo FileShare guard.
 - Tất cả SQL write cũ phải được rà soát và chuyển khỏi STOCKMANAGEMENT/DatabaseRepairPart.
 - Exception logging chuyển local nếu chưa xác nhận bảng log trong jtecweb2.
 
@@ -44,8 +44,8 @@
 - jtecweb2 và SmartManagement có cùng SQL Server instance không.
 - dbo.ReportSeltec_DAP có tồn tại trong jtecweb2 nếu batch import còn dùng không.
 - Khi query thành công nhưng không có metadata tại record time: đề xuất lưu record với SV fields NULL và cảnh báo; cần owner chốt.
-- TimeInput và Record_st._date có cùng timezone/clock không.
-- CSV daily hay fragment theo snapshot; phải bảo đảm retry không append duplicate.
+- Soltec có tạo lại temp.bin và ngừng ghi vào generation đã rename hay không: owner yêu cầu triển khai với giả định có; phải nghiệm thu trên máy trước production.
+- CSV dùng một file cho mỗi snapshot, retry tái tạo cùng file để không append trùng.
 
 ## Liên kết tài liệu
 
@@ -59,4 +59,4 @@
 - CSV: 08-manual-import-and-update.md
 - Validation: 12-validation-and-roadmap.md
 
-**Trạng thái hiện tại:** chỉ cập nhật tài liệu; chưa sửa source, chưa chạy migration, chưa thực hiện SQL write.
+**Trạng thái hiện tại:** implementation đang được thực hiện trên nhánh feature/stamping-rename-first. Không có migration tự động; SQL script phải được DBA/owner kiểm tra và chạy riêng trên jtecweb2. Build và kiểm thử trên máy Soltec là gate bắt buộc trước production.

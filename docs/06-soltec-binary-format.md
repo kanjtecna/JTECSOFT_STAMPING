@@ -2,7 +2,7 @@
 
 ## Binary contract giữ nguyên
 
-Parser nâng cấp dựa trên V1, kế thừa ReadExactly và validation từ V2. Không thay format/offset/mapping khi chưa có fixture và xác minh Soltec.
+Parser nâng cấp giữ nguyên mapping Record_st của V1 và bổ sung ReadExactly/validation mới. Source V2 được kiểm tra không có ReadExactly; không mô tả helper này là chức năng kế thừa đã tồn tại trong source V2.
 
 | Thành phần | Giá trị |
 |---|---|
@@ -11,9 +11,9 @@ Parser nâng cấp dựa trên V1, kế thừa ReadExactly và validation từ V
 | Version bytes | 0, 3 |
 | Record size | 896 bytes |
 | Record signature | CFMLRCRD |
-| CRC | 892 bytes đầu, UInt32 ở offset 892 |
+| CRC | 892 byte đầu, UInt32 tại offset 892 |
 | Record type | 0 hoặc 1 |
-| Record time | bytes 10–15; year = 2000 + byte[10] |
+| Record time | byte 10–15; year = 2000 + byte[10] |
 
 ## Header mapping
 
@@ -47,22 +47,27 @@ Giữ Record_st của V1:
 
 Các field _standard, _wave, _standardMax, _waveMax hiện được khai báo nhưng parser chưa gán; không coi là dữ liệu đã đọc.
 
-## Parser improvement
+## Rename-first intake contract
+
+Parser chỉ đọc file đã được ứng dụng rename khỏi tên cố định temp.bin. Ứng dụng đợi Length và LastWriteTimeUtc ổn định qua ít nhất hai poll 100 ms, mở file guard với FileShare.Delete (không share Read/Write), rồi File.Move trong cùng thư mục/volume sang tên duy nhất. Đây là cách giải phóng temp.bin cho Soltec tạo generation mới.
+
+Giả định cần nghiệm thu: Soltec đã đóng file và tạo lại temp.bin sau rename; nếu Soltec giữ writer handle, tiếp tục ghi file đã rename hoặc không tạo file mới, phải dừng production rollout.
+
+## Parser implementation
 
 - ReadExactly-style loop cho header và từng record.
 - Validate file size trước seek.
 - Validate offset >= header size và <= file length.
-- Validate đủ 896 bytes cho mỗi record.
-- Validate magic, version, record size, type và CRC.
-- Parse toàn file trước SQL transaction.
-- Phân biệt EOF đúng boundary với record bị truncate.
-- Dùng parser chung cho automatic và batch.
-- Tương thích .NET Framework 4.8.
+- Validate payload là bội số 896 byte; reject record cuối bị truncate.
+- Validate CFMLHEAD, version, record size, CFMLRCRD, type 0/1 và CRC32.
+- Parse toàn file trước khi bắt đầu SQL transaction.
+- Invalid binary chuyển Error, không chèn một phần records.
+- Parser giữ mapping V1; metadata được ghép sau parser, không sửa payload JSON Soltec.
 
 ## Metadata
 
-SV metadata không thuộc binary format. Parser trả Record_st; metadata được ghép sau bằng Record_st._date và query SmartManagement. Không sửa binary layout hay thay đổi payload gốc.
+Metadata không nằm trong binary. Sau khi parse, Dapper query SmartManagement theo Machine và min/max record time; match latest TimeInput <= Record_st._date. ID nguồn lưu vào SVMetadataID; sáu field còn lại lưu SVTimeInput, SVMemberInput, SVNameMemberInput, SVNumberLot, SVCodeProduct, SVNumberCable.
 
 ## Kiểm thử
 
-Fixture hợp lệ cần đối chiếu record count, no/date, CRC, warning/good/bad/peak/meas/T1/T2/T3/TD/shift và type-specific fields. Test truncated file, invalid magic, wrong version/size, invalid offset, CRC mismatch, unsupported type và invalid DateTime.
+Cần golden fixture hợp lệ để đối chiếu record count, no/date, CRC, warning/good/bad/peak/meas/T1/T2/T3/TD/shift và type-specific fields. Test truncated file, invalid magic, wrong version/size, invalid offset, CRC mismatch, unsupported type và invalid DateTime.

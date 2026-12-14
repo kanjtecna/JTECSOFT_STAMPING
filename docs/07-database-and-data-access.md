@@ -2,22 +2,25 @@
 
 ## Database target
 
-- Database ghi thử nghiệm: jtecweb2.
+- Database ghi thử nghiệm: `jtecweb2`.
 - STOCKMANAGEMENT production không được ghi.
 - SmartManagement chỉ SELECT.
-- Chỉ jtecweb2.dbo.temp_report_seltec_dap thêm metadata.
-- Không thêm SV fields vào ReportSeltec_DAP.
-- Không thay IDENTITY hoặc field hiện hữu.
+- Chỉ `jtecweb2.dbo.temp_report_seltec_dap` thêm metadata.
+- Không thêm SV fields vào `ReportSeltec_DAP`.
+- Không thay IDENTITY hoặc bất kỳ field cũ nào.
 
 ## Một connection string trung tâm
 
-MainDatabase có Initial Catalog = jtecweb2. Query/insert vào target dùng dbo.TableName. Query metadata dùng SmartManagement.dbo.Control_ProgramStamping_Status.
+MainDatabase có Initial Catalog = jtecweb2. Ứng dụng đọc ưu tiên environment variable `JTEC_MAIN_DATABASE`, sau đó `ConfigurationManager.ConnectionStrings["MainDatabase"]`. Code từ chối khởi chạy pipeline nếu Initial Catalog khác jtecweb2.
 
-Điều này chỉ hoạt động nếu hai database cùng SQL Server instance và login có quyền SELECT source. Nếu khác instance, phải dùng hai connection strings hoặc lựa chọn DBA phê duyệt; không tự tạo linked server.
+- Target: `dbo.temp_report_seltec_dap`.
+- Source: `SmartManagement.dbo.Control_ProgramStamping_Status`.
+- Một connection string hoạt động vì owner đã xác nhận hai database cùng SQL Server instance và login có SELECT SmartManagement.
+- Không tạo linked server, không sửa source database.
 
 ## Target table hiện có
 
-Owner cung cấp jtecweb2.dbo.temp_report_seltec_dap với:
+Owner cung cấp `jtecweb2.dbo.temp_report_seltec_dap` với:
 - id int IDENTITY(1,1).
 - no int.
 - code nvarchar(50).
@@ -29,10 +32,11 @@ Owner cung cấp jtecweb2.dbo.temp_report_seltec_dap với:
 
 Không drop/recreate và không đổi schema các cột cũ.
 
-## Sáu cột metadata SV
+## Bảy cột metadata SV
 
-| Nguồn | Đích | Kiểu |
+| Source | Target | Type |
 |---|---|---|
+| ID | SVMetadataID | bigint NULL |
 | TimeInput | SVTimeInput | datetime NULL |
 | MemberInput | SVMemberInput | varchar(15) NULL |
 | NameMemberInput | SVNameMemberInput | nvarchar(50) NULL |
@@ -40,63 +44,46 @@ Không drop/recreate và không đổi schema các cột cũ.
 | CodeProduct | SVCodeProduct | varchar(50) NULL |
 | NumberCable | SVNumberCable | nvarchar(50) NULL |
 
-String collation theo DDL owner: SQL_Latin1_General_CP1_CI_AS. Không thêm SVMachine. Source Machine dùng cột machine hiện tại, vì đã xác nhận bằng Environment.MachineName.
+Các cột string dùng collation `SQL_Latin1_General_CP1_CI_AS`. Không thêm SVMachine. Source Machine dùng cột target `machine` vì đã xác nhận bằng Environment.MachineName.
 
-Chỉ select và persist sáu trường trên; ID được chọn nội bộ để tie-break, không lưu.
+Code hiện dùng `CONVERT(bigint, ID)` và lưu vào `SVMetadataID bigint`. Trước migration phải xác minh source ID thực sự là kiểu số có thể convert bigint. Nếu không đúng, dừng và sửa migration/code theo kiểu source; không chạy script với giả định sai.
 
-## Phương án B
+Migration có tại `docs/sql/001-add-seltec-metadata-columns.sql`. Script chỉ target jtecweb2 và không được tự chạy từ ứng dụng. DBA/owner phải xem DDL hiện tại, source ID type và chạy riêng.
+
+## Phương án B — ghép theo timestamp từng record
+
+Với mỗi record:
+- Lấy `Record_st._date`.
+- Chọn dòng cùng Machine có `TimeInput` lớn nhất nhưng `<= Record_st._date`.
+- Nếu TimeInput bằng nhau, ID lớn nhất thắng.
+- Không lấy status tương lai.
+- TimeInput NULL không tham gia.
 
 Với mỗi file:
-- MinRecordTime = min Record_st._date.
-- MaxRecordTime = max Record_st._date.
-- Query một lần bằng Dapper: anchor row mới nhất có TimeInput <= MinRecordTime và mọi row có MinRecordTime < TimeInput <= MaxRecordTime.
-- Filter theo Machine, TimeInput IS NOT NULL.
-- Chỉ select ID, TimeInput, MemberInput, NameMemberInput, NumberLot, CodeProduct, NumberCable.
-- Sort TimeInput, ID; mỗi record chọn status mới nhất TimeInput <= record._date; nếu trùng TimeInput thì ID cao hơn thắng.
+1. Tính MinRecordTime và MaxRecordTime.
+2. Một Dapper round-trip lấy anchor row mới nhất <= MinRecordTime và các row trong (MinRecordTime, MaxRecordTime].
+3. Chỉ select ID, TimeInput, MemberInput, NameMemberInput, NumberLot, CodeProduct, NumberCable.
+4. Sort TimeInput ASC, ID ASC.
+5. Dùng binary search trong memory cho từng record.
+6. No-match giữ record Soltec và để NULL cả 7 SV fields.
+7. Query failure chuyển binary sang InComplete để retry, không giả định no-match.
 
-Không query một lần cho từng record. Không tạo index hoặc sửa SmartManagement.
-
-### Pseudocode SQL read-only
-
-    SELECT status rows
-    FROM SmartManagement.dbo.Control_ProgramStamping_Status
-    WHERE Machine = @Machine
-      AND TimeInput IS NOT NULL
-      AND (
-          TimeInput in the requested record time range
-          OR row is the latest row at/before MinRecordTime
-      )
-    ORDER BY TimeInput, ID;
-
-Đây là mô tả query logic; implementation phải xử lý anchor row và range rows đúng như tài liệu 13.
-
-## Thời gian
-
-TimeInput và Record_st._date phải cùng timezone/clock. Không dùng thời điểm xử lý file thay cho record time. Không chọn status tương lai.
-
-## No metadata vs query failure
-
-Đề xuất cần owner chốt:
-- Query thành công nhưng không có row <= record time: giữ Soltec record, SV fields NULL, warning.
-- Query lỗi/timeout: giữ snapshot retry; không coi là không có metadata.
+Không query riêng từng record. Không tạo index hoặc sửa SmartManagement.
 
 ## Dapper và transaction
 
-- Dapper tương thích net48, giữ SqlClient provider tương thích V1.
-- Query status bằng Dapper một lần/file.
-- Insert bằng Dapper parameters.
-- Một transaction cho tất cả record của một file.
-- Commit toàn bộ hoặc rollback toàn bộ.
-- Giữ JSON data, data_date/created_at semantics và field Soltec.
-- IDENTITY không được insert.
-- Idempotency dự kiến machine + no + created_at; kiểm tra duplicate hiện có trước khi thêm constraint.
+- Dapper tương thích .NET Framework 4.8; dùng System.Data.SqlClient.
+- Tất cả SQL parameterized.
+- Một transaction Serializable cho toàn bộ records của một file; commit toàn bộ hoặc rollback toàn bộ.
+- Idempotency key hiện tại: machine + no + created_at.
+- `created_at` = Record_st._date; `data_date` = thời điểm xử lý theo semantics V1.
+- Giữ JSON data và tất cả field Soltec hiện hữu.
+- Không insert id IDENTITY.
 
-## Audit mọi SQL write
+## CSV và retry
 
-V1 hiện có các write paths cần đổi:
-1. loadDat → temp_report_seltec_dap: target jtecweb2.
-2. asyncData → ReportSeltec_DAP: target jtecweb2 nếu còn dùng; xác nhận bảng tồn tại.
-3. Program UI exception → hiện ghi STOCKMANAGEMENT Log_Exception_Winform; chuyển local log trừ khi có bảng log jtecweb2 được xác nhận.
-4. DataAccess.sqlBulkCopy → hiện hard-code DatabaseRepairPart; sửa hoặc loại bỏ.
-
-Không còn INSERT/UPDATE/DELETE nào được ghi STOCKMANAGEMENT hoặc database khác trong bản test.
+- CSV UTF-8 có các trường Soltec, SVMetadataID và sáu SV fields.
+- Mỗi file đã rename có một CSV riêng, đặt theo basename của snapshot.
+- Retry tái tạo cùng CSV; không append daily CSV và không lặp header.
+- SQL success, CSV và server archive có thể retry; binary giữ local cho tới khi archive được finalize.
+- Archive dùng .upload → SHA-256 verify → final name trong Complete.

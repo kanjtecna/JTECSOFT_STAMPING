@@ -1,46 +1,62 @@
-﻿using System;
-using System.Collections.Generic;
-using System.Diagnostics;
-using System.Linq;
+using System;
+using System.IO;
+using System.Text;
 using System.Threading;
-using System.Threading.Tasks;
 using System.Windows.Forms;
 
 namespace asyncDataSoltec
 {
     static class Program
     {
-        // Mutex to allow only one instance of the application
-        static Mutex mutex = new Mutex(true, "GetDataDap");
-        static string Machine = System.Environment.MachineName;
-        /// <summary>
-        /// The main entry point for the application.
-        /// </summary>
+        private static readonly Mutex InstanceMutex = new Mutex(true, "GetDataDap");
+        private static readonly string Machine = Environment.MachineName;
+
         [STAThread]
         static void Main()
         {
-            // Bắt sự kiện ngoại lệ không kiểm soát trong UI Thread
-            Application.ThreadException += new System.Threading.ThreadExceptionEventHandler(Application_ThreadException);
-            if (!mutex.WaitOne(TimeSpan.Zero, true))
+            Application.ThreadException += Application_ThreadException;
+
+            if (!InstanceMutex.WaitOne(TimeSpan.Zero, true))
             {
-                MessageBox.Show("Chương trình đang chạy!", "Thông báo", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                MessageBox.Show("Chương trình đang chạy!", "Thông báo",
+                    MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
-            Application.EnableVisualStyles();
-            Application.SetCompatibleTextRenderingDefault(false);
-            Application.Run(new Form1());
-            // Release the mutex
-            mutex.ReleaseMutex();
-        }
-        private static void Application_ThreadException(object sender, System.Threading.ThreadExceptionEventArgs e)
-        {
-            Exception ex = e.Exception;
-            DataAccess ac = new DataAccess();
-            DateTime now = DateTime.Now;
-            string InsertData = string.Format("INSERT INTO  [STOCKMANAGEMENT].[dbo].[Log_Exception_Winform] ([app],[machine],[exception],[created_at]) VALUES ('{0}','{1}','{2}','{3}');", "GetDataDap", Machine, ex.StackTrace, now);
-            ac.RunQuery(InsertData);
+
+            try
+            {
+                Application.EnableVisualStyles();
+                Application.SetCompatibleTextRenderingDefault(false);
+                Application.Run(new Form1());
+            }
+            finally
+            {
+                try { InstanceMutex.ReleaseMutex(); }
+                catch { }
+            }
         }
 
+        private static void Application_ThreadException(object sender, ThreadExceptionEventArgs e)
+        {
+            try
+            {
+                string logDirectory = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Logs");
+                Directory.CreateDirectory(logDirectory);
+                string message = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss")
+                    + " | Unhandled UI exception | Machine=" + Machine
+                    + " | " + e.Exception + Environment.NewLine;
+                File.AppendAllText(
+                    Path.Combine(logDirectory, "application-errors.log"),
+                    message,
+                    Encoding.UTF8);
+            }
+            catch { }
+
+            MessageBox.Show(
+                "Ứng dụng gặp lỗi. Chi tiết đã được ghi vào Logs/application-errors.log.",
+                "Soltec Data",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Error);
+        }
     }
-   
 }

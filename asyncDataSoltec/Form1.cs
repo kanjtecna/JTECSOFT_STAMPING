@@ -20,6 +20,7 @@ namespace asyncDataSoltec
         string file_path;
         string file_browse;
         string server_path;
+        private SoltecPipeline _pipeline;
 
         static string Machine = System.Environment.MachineName;
 
@@ -29,6 +30,7 @@ namespace asyncDataSoltec
         public Form1()
         {
             InitializeComponent();
+            timer1.Interval = 100;
 
             // đọc config.ini
             string configPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "config.ini");
@@ -38,9 +40,58 @@ namespace asyncDataSoltec
             file_browse = config.Get("path_browse");
             server_path = config.Get("server_path");
 
+            string localDataPath = config.Get("local_data_path");
+            if (String.IsNullOrWhiteSpace(localDataPath))
+                localDataPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "SoltecData");
+
+            string csvPath = config.Get("csv_path");
+            if (String.IsNullOrWhiteSpace(csvPath))
+                csvPath = Path.Combine(localDataPath, "CSV");
+
+            string connectionString = Environment.GetEnvironmentVariable("JTEC_MAIN_DATABASE");
+            if (String.IsNullOrWhiteSpace(connectionString))
+            {
+                ConnectionStringSettings settings = ConfigurationManager.ConnectionStrings["MainDatabase"];
+                connectionString = settings == null ? null : settings.ConnectionString;
+            }
+
+            int stableSamples;
+            if (!Int32.TryParse(config.Get("stable_samples"), out stableSamples))
+                stableSamples = 2;
+
+            int retrySeconds;
+            if (!Int32.TryParse(config.Get("retry_interval_seconds"), out retrySeconds))
+                retrySeconds = 30;
+
             WriteLog("path_soltec = " + file_path);
             WriteLog("path_browse = " + file_browse);
             WriteLog("server_path = " + server_path);
+            WriteLog("local_data_path = " + localDataPath);
+            WriteLog("csv_path = " + csvPath);
+
+            try
+            {
+                _pipeline = new SoltecPipeline(
+                    file_path,
+                    server_path,
+                    localDataPath,
+                    csvPath,
+                    Machine,
+                    connectionString,
+                    stableSamples,
+                    retrySeconds);
+
+                timer1.Interval = 100;
+            }
+            catch (Exception ex)
+            {
+                WriteLog("Pipeline configuration error: " + ex);
+                MessageBox.Show(
+                    "Chưa kích hoạt tiếp nhận dữ liệu Soltec. Kiểm tra config.ini và biến môi trường JTEC_MAIN_DATABASE.\r\n\r\n" + ex.Message,
+                    "Soltec Data",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Error);
+            }
 
             Rectangle workingArea = Screen.GetWorkingArea(this);
             this.Location = new Point(
@@ -61,248 +112,22 @@ namespace asyncDataSoltec
 
         private void loaddata()
         {
-            if (File.Exists(file_path))
-            {
-                FileInfo fileInfo = new FileInfo(file_path);
-                DateTime now = DateTime.Now;
-                if (fileInfo.LastWriteTime < now)
-                {
-                    string __destinationPath = server_path;
-                    if (!Directory.Exists(__destinationPath))
-                    {
-                        Directory.CreateDirectory(__destinationPath);
-                    }
-
-                    string destinationPath = Path.Combine(
-                        server_path,
-                        fileInfo.LastWriteTime.ToString("dd_MM_yyyy") + ".dat"
-                    );
-
-                    string destinationPath1 = Path.Combine(
-                        server_path,
-                        "Data",
-                        fileInfo.LastWriteTime.ToString("HH_mm_ss_dd_MM_yyyy")
-                            + " "
-                            + Machine
-                            + ".dat"
-                    );
-
-                    string destFilePath = Path.Combine(
-                        Directory.GetCurrentDirectory(),
-                        fileInfo.LastWriteTime.ToString("HH_mm_ss_dd_MM_yyyy") + "_temp.dat"
-                    );
-
-                    ConvertBinToDat(destinationPath, destinationPath1);
-                    loadDat(destinationPath);
-                    File.Delete(file_path);
-                    File.Delete(destFilePath);
-                }
-            }
+            // Legacy direct-read/delete flow is retired. The rename-first pipeline owns intake.
+            ProcessSoltecFile();
         }
 
         private void timer2_Tick(object sender, EventArgs e) { }
 
         private void asyncData()
         {
-            // xử lý đồng bộ
-            string folderPath = Path.Combine(Directory.GetCurrentDirectory()); // Thư mục cần quét
-            string extension = "*.bin"; // Định dạng file cần lấy (vd: *.txt, *.jpg, *.csv)
-            string[] files = Directory.GetFiles(folderPath, extension);
-            HashSet<Record_st> set = new HashSet<Record_st>();
-            DataAccess ac = new DataAccess();
-            foreach (string file in files)
-            {
-                string fileNameWithoutExt = Path.GetFileNameWithoutExtension(file);
-                string csvFilePath = fileNameWithoutExt + ".dat"; // Output CSV file
-                ConvertBinToDat(file, csvFilePath);
-                // di chuyển file .bin vào thư mục complete
-                string folderPath_bin_complete = Path.Combine(
-                    Directory.GetCurrentDirectory() + "/complete"
-                ); // Thư mục cần quét
-                if (!Directory.Exists(folderPath_bin_complete))
-                {
-                    Directory.CreateDirectory(folderPath_bin_complete); // Tạo thư mục nếu chưa có
-                }
-                if (!File.Exists(folderPath_bin_complete + "/" + fileNameWithoutExt + ".bin"))
-                {
-                    File.Move(file, folderPath_bin_complete + "/" + fileNameWithoutExt + ".bin");
-                    try
-                    {
-                        FileStream fileStream = new FileStream(
-                            csvFilePath,
-                            FileMode.Open,
-                            FileAccess.Read
-                        );
-                        byte[] a = new byte[897];
-                        if (fileStream.Read(a, 0, a.Length) < 64)
-                        {
-                            continue;
-                        }
-                        byte[] b = Encoding.UTF8.GetBytes("CFMLHEAD");
-                        if (!IsMemcmp(ref a, ref b, 8))
-                        {
-                            continue;
-                        }
-                        if (BitConverter.ToUInt16(a, 8) != 64)
-                        {
-                            continue;
-                        }
-                        if (!((a[10] == 0) & (a[11] == 3)))
-                        {
-                            continue;
-                        }
-                        if (BitConverter.ToUInt16(a, 12) != 896)
-                        {
-                            continue;
-                        }
-                        int num = BitConverter.ToUInt16(a, 14);
-                        string fwVer = Encoding.ASCII.GetString(a, 16, 16).TrimEnd(default(char));
-                        string swVer = Encoding.UTF8.GetString(a, 32, 24).TrimEnd(default(char));
-                        fileStream.Seek(num, SeekOrigin.Begin);
-                        CRC32B cRC32B = new CRC32B();
-                        while (true)
-                        {
-                            Record_st record_st = new Record_st();
-                            record_st._tolerance = new short[8];
-                            if (fileStream.Read(a, 0, 896) < 896)
-                            {
-                                break;
-                            }
-                            b = Encoding.UTF8.GetBytes("CFMLRCRD");
-                            if (!IsMemcmp(ref a, ref b, 8))
-                            {
-                                continue;
-                            }
-                            uint num2 = BitConverter.ToUInt32(a, 892);
-                            if (cRC32B.Calc(a, 892) != num2)
-                            {
-                                continue;
-                            }
-                            record_st._no = BitConverter.ToUInt16(a, 8);
-                            record_st._date = new DateTime(
-                                2000 + a[10],
-                                a[11],
-                                a[12],
-                                a[13],
-                                a[14],
-                                a[15]
-                            );
-                            if ((a[16] == 0) | (a[16] == 1))
-                            {
-                                record_st._type = a[16];
-                                int num3 = 0;
-                                do
-                                {
-                                    num3++;
-                                } while (num3 <= 199);
-                                int num4 = 0;
-                                do
-                                {
-                                    num4++;
-                                } while (num4 <= 199);
-                                record_st._result = a[817];
-                                record_st._selTolerance = a[818];
-                                record_st._tolerance[0] = BitConverter.ToInt16(a, 819);
-                                record_st._tolerance[1] = BitConverter.ToInt16(a, 821);
-                                record_st._tolerance[2] = BitConverter.ToInt16(a, 823);
-                                record_st._tolerance[3] = BitConverter.ToInt16(a, 825);
-                                record_st._tolerance[4] = BitConverter.ToInt16(a, 827);
-                                record_st._tolerance[5] = BitConverter.ToInt16(a, 829);
-                                record_st._tolerance[6] = BitConverter.ToInt16(a, 831);
-                                record_st._cnt = a[833];
-                                record_st._max = a[834];
-                                record_st._warning = a[835];
-                                record_st._good = BitConverter.ToUInt32(a, 836);
-                                record_st._bad = BitConverter.ToUInt32(a, 840);
-                                record_st._peak = BitConverter.ToUInt16(a, 844);
-                                record_st._meas = BitConverter.ToUInt16(a, 846);
-                                record_st._T1 = BitConverter.ToInt16(a, 848);
-                                record_st._T2 = BitConverter.ToInt16(a, 850);
-                                record_st._T3 = BitConverter.ToInt16(a, 852);
-                                record_st._TD = BitConverter.ToUInt16(a, 854);
-                                record_st._shift = BitConverter.ToInt16(a, 856);
-                                record_st._L1 = a[858];
-                                record_st._L2 = a[859];
-                                record_st._L3 = a[860];
-                                record_st._L4 = a[861];
-                                record_st._MeasTimeMode = a[862];
-                                record_st._Trigger = a[863];
-                                record_st._TriggerLevel = BitConverter.ToInt16(a, 864);
-                                record_st._TriggerDelay = BitConverter.ToInt16(a, 866);
-                                record_st._AutoMeas = BitConverter.ToInt16(a, 868);
-                                record_st._Alignment = a[870];
-                                record_st._RightAt = a[871];
-                                record_st._LeftAt = a[872];
-                                record_st._Adaptive = a[873];
-                                record_st._Reset = a[874];
-                                record_st._T1Start = a[875];
-                                record_st._T2Start = a[876];
-                                record_st._T3Start = a[877];
-                                record_st._T3End = a[878];
-                                record_st._TeachSample = a[879];
-                                if (record_st._type == 0)
-                                {
-                                    record_st._unit = a[880];
-                                    record_st._calibration = BitConverter.ToUInt16(a, 881);
-                                }
-                                else
-                                {
-                                    record_st._masterPeak = BitConverter.ToUInt16(a, 880);
-                                    record_st._cpk = BitConverter.ToInt16(a, 882);
-                                    record_st._unit = a[884];
-                                    record_st._calibration = BitConverter.ToUInt16(a, 885);
-                                }
-                                set.Add(record_st);
-                                continue;
-                            }
-                            continue;
-                        }
-
-                        fileStream.Close();
-                    }
-                    catch (Exception ex)
-                    {
-                        continue;
-                    }
-                    File.Delete(file);
-                    File.Delete(csvFilePath);
-                }
-                else
-                {
-                    continue;
-                }
-            }
-            DateTime now = DateTime.Now;
-            var distinctSet = new HashSet<Record_st>(
-                set.GroupBy(r => new { r._no, r._date }).Select(g => g.Last())
-            );
-            foreach (Record_st item in distinctSet)
-            {
-                string jsonString = JsonConvert.SerializeObject(item, Formatting.Indented);
-                string InsertData = string.Format(
-                    "INSERT INTO  [STOCKMANAGEMENT].[dbo].[ReportSeltec_DAP] ([data],[machine],[warning],[good],[bad],[peak],[meas],[T1],[T2],[T3],[TD],[shift],[data_date],[no],[created_at]) VALUES ('{0}','{1}','{2}','{3}','{4}','{5}','{6}','{7}','{8}','{9}','{10}','{11}','{12}','{13}','{14}');",
-                    jsonString,
-                    Machine,
-                    item._warning.ToString(),
-                    item._good.ToString(),
-                    item._bad.ToString(),
-                    item._peak.ToString(),
-                    item._meas.ToString(),
-                    item._T1.ToString(),
-                    item._T2.ToString(),
-                    item._T3.ToString(),
-                    item._TD.ToString(),
-                    item._shift.ToString(),
-                    now,
-                    item._no,
-                    item._date
-                );
-                ac.RunQuery(InsertData);
-            }
-
-            // MessageBox.Show(_destFilePath.Length.ToString());
-            // MessageBox.Show(fileInfo.LastWriteTime.ToString("HH_mm_dd_MM_yyyy"));
-            // MessageBox.Show(fileInfo.Length.ToString());
+            // The old batch importer wrote directly to STOCKMANAGEMENT.
+            // It is intentionally disabled until a separately approved batch workflow is implemented.
+            WriteLog("Legacy asyncData batch import was invoked and blocked.");
+            MessageBox.Show(
+                "Chức năng nhập batch cũ đã được tạm khóa để tránh ghi nhầm database production.\r\nDữ liệu realtime đang được xử lý bằng Rename-first pipeline.",
+                "Soltec Data",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Information);
         }
 
         protected override void OnResize(EventArgs e)
@@ -542,150 +367,11 @@ namespace asyncDataSoltec
 
         private void label3_Click(object sender, EventArgs e) { }
 
+        [Obsolete("Use SoltecPipeline. Direct legacy SQL writes are disabled.")]
         public static void loadDat(string path)
         {
-            DataAccess ac = new DataAccess();
-            FileStream fileStream = new FileStream(path, FileMode.Open, FileAccess.Read);
-            byte[] a = new byte[897];
-            if (fileStream.Read(a, 0, a.Length) < 64)
-            {
-                throw new Exception("ファイルサイズが規格より小さいです");
-            }
-            byte[] b = Encoding.UTF8.GetBytes("CFMLHEAD");
-            if (!IsMemcmp(ref a, ref b, 8))
-            {
-                throw new Exception("ファイルヘッダーが規格外です(識別子)");
-            }
-            if (BitConverter.ToUInt16(a, 8) != 64)
-            {
-                throw new Exception("ファイルヘッダーが規格外です(ファイルヘッダーサイズ)");
-            }
-            if (!((a[10] == 0) & (a[11] == 3)))
-            {
-                throw new Exception("サポート外のファイルです(ファイルバージョン)");
-            }
-            if (BitConverter.ToUInt16(a, 12) != 896)
-            {
-                throw new Exception("ファイルヘッダーが規格外です(ファイルレコードサイズ)");
-            }
-            int num = BitConverter.ToUInt16(a, 14);
-            string fwVer = Encoding.ASCII.GetString(a, 16, 16).TrimEnd(default(char));
-            string swVer = Encoding.UTF8.GetString(a, 32, 24).TrimEnd(default(char));
-            fileStream.Seek(num, SeekOrigin.Begin);
-            CRC32B cRC32B = new CRC32B();
-            while (true)
-            {
-                Record_st record_st = new Record_st();
-                record_st._tolerance = new short[8];
-                if (fileStream.Read(a, 0, 896) < 896)
-                {
-                    break;
-                }
-                b = Encoding.UTF8.GetBytes("CFMLRCRD");
-                if (!IsMemcmp(ref a, ref b, 8))
-                {
-                    throw new Exception("ファイルレコードが規格外です(識別子)");
-                }
-                uint num2 = BitConverter.ToUInt32(a, 892);
-                if (cRC32B.Calc(a, 892) != num2)
-                {
-                    throw new Exception("ファイルレコードが規格外です(CRC不一致)");
-                }
-                record_st._no = BitConverter.ToUInt16(a, 8);
-                record_st._date = new DateTime(2000 + a[10], a[11], a[12], a[13], a[14], a[15]);
-                if ((a[16] == 0) | (a[16] == 1))
-                {
-                    record_st._type = a[16];
-                    int num3 = 0;
-                    do
-                    {
-                        num3++;
-                    } while (num3 <= 199);
-                    int num4 = 0;
-                    do
-                    {
-                        num4++;
-                    } while (num4 <= 199);
-                    record_st._result = a[817];
-                    record_st._selTolerance = a[818];
-                    record_st._tolerance[0] = BitConverter.ToInt16(a, 819);
-                    record_st._tolerance[1] = BitConverter.ToInt16(a, 821);
-                    record_st._tolerance[2] = BitConverter.ToInt16(a, 823);
-                    record_st._tolerance[3] = BitConverter.ToInt16(a, 825);
-                    record_st._tolerance[4] = BitConverter.ToInt16(a, 827);
-                    record_st._tolerance[5] = BitConverter.ToInt16(a, 829);
-                    record_st._tolerance[6] = BitConverter.ToInt16(a, 831);
-                    record_st._cnt = a[833];
-                    record_st._max = a[834];
-                    record_st._warning = a[835];
-                    record_st._good = BitConverter.ToUInt32(a, 836);
-                    record_st._bad = BitConverter.ToUInt32(a, 840);
-                    record_st._peak = BitConverter.ToUInt16(a, 844);
-                    record_st._meas = BitConverter.ToUInt16(a, 846);
-                    record_st._T1 = BitConverter.ToInt16(a, 848);
-                    record_st._T2 = BitConverter.ToInt16(a, 850);
-                    record_st._T3 = BitConverter.ToInt16(a, 852);
-                    record_st._TD = BitConverter.ToUInt16(a, 854);
-                    record_st._shift = BitConverter.ToInt16(a, 856);
-                    record_st._L1 = a[858];
-                    record_st._L2 = a[859];
-                    record_st._L3 = a[860];
-                    record_st._L4 = a[861];
-                    record_st._MeasTimeMode = a[862];
-                    record_st._Trigger = a[863];
-                    record_st._TriggerLevel = BitConverter.ToInt16(a, 864);
-                    record_st._TriggerDelay = BitConverter.ToInt16(a, 866);
-                    record_st._AutoMeas = BitConverter.ToInt16(a, 868);
-                    record_st._Alignment = a[870];
-                    record_st._RightAt = a[871];
-                    record_st._LeftAt = a[872];
-                    record_st._Adaptive = a[873];
-                    record_st._Reset = a[874];
-                    record_st._T1Start = a[875];
-                    record_st._T2Start = a[876];
-                    record_st._T3Start = a[877];
-                    record_st._T3End = a[878];
-                    record_st._TeachSample = a[879];
-                    if (record_st._type == 0)
-                    {
-                        record_st._unit = a[880];
-                        record_st._calibration = BitConverter.ToUInt16(a, 881);
-                    }
-                    else
-                    {
-                        record_st._masterPeak = BitConverter.ToUInt16(a, 880);
-                        record_st._cpk = BitConverter.ToInt16(a, 882);
-                        record_st._unit = a[884];
-                        record_st._calibration = BitConverter.ToUInt16(a, 885);
-                    }
-                    //_list.Add(record_st);
-                    string jsonString = JsonConvert.SerializeObject(record_st, Formatting.Indented);
-                    DateTime now = DateTime.Now;
-                    string InsertData = string.Format(
-                        "INSERT INTO  [STOCKMANAGEMENT].[dbo].[temp_report_seltec_dap] ([data],[machine],[warning],[good],[bad],[peak],[meas],[T1],[T2],[T3],[TD],[shift],[data_date],[no],[created_at]) VALUES ('{0}','{1}','{2}','{3}','{4}','{5}','{6}','{7}','{8}','{9}','{10}','{11}','{12}','{13}','{14}');",
-                        jsonString,
-                        Machine,
-                        record_st._warning.ToString(),
-                        record_st._good.ToString(),
-                        record_st._bad.ToString(),
-                        record_st._peak.ToString(),
-                        record_st._meas.ToString(),
-                        record_st._T1.ToString(),
-                        record_st._T2.ToString(),
-                        record_st._T3.ToString(),
-                        record_st._TD.ToString(),
-                        record_st._shift.ToString(),
-                        now,
-                        record_st._no,
-                        record_st._date
-                    );
-                    ac.RunQuery(InsertData);
-                    continue;
-                }
-                throw new Exception("ファイルレコードが規格外です(判定種別)");
-            }
-
-            fileStream.Close();
+            throw new NotSupportedException(
+                "loadDat cũ đã bị vô hiệu hóa vì ghi trực tiếp STOCKMANAGEMENT. Hãy dùng Rename-first pipeline.");
         }
 
         private void timer3_Tick(object sender, EventArgs e)
@@ -901,28 +587,11 @@ namespace asyncDataSoltec
 
         private void button2_Click(object sender, EventArgs e)
         {
-            DateTime currentDateTime = DateTime.Now;
-
-            asyncData();
-
-            DateTime newDate = currentDateTime.AddDays(-29);
-
-            string folderPath = Path.Combine(Directory.GetCurrentDirectory(), "complete");
-
-            if (!Directory.Exists(folderPath))
-                return;
-
-            string[] files = Directory.GetFiles(folderPath, "*.bin");
-
-            foreach (string file in files)
-            {
-                FileInfo fileInfo = new FileInfo(file);
-
-                if (fileInfo.LastWriteTime.Date == newDate.Date)
-                {
-                    File.Delete(file);
-                }
-            }
+            MessageBox.Show(
+                "Chức năng batch cũ đã được khóa trong bản nâng cấp. Không file nào bị xóa bởi thao tác này.",
+                "Soltec Data",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Information);
         }
 
         public class ConfigReader
@@ -955,79 +624,10 @@ namespace asyncDataSoltec
 
         private void ProcessSoltecFile()
         {
-            if (!File.Exists(file_path))
+            if (_pipeline == null)
                 return;
 
-            FileInfo fileInfo = new FileInfo(file_path);
-            DateTime now = DateTime.Now;
-
-            if (fileInfo.LastWriteTime >= now)
-                return;
-
-            string destinationFolder = server_path;
-
-            string localFallback = Path.Combine(Directory.GetCurrentDirectory(), "AsyncData");
-            bool useLocal = false;
-
-            try
-            {
-                if (!Directory.Exists(destinationFolder))
-                    Directory.CreateDirectory(destinationFolder);
-            }
-            catch
-            {
-                useLocal = true;
-            }
-
-            if (useLocal)
-            {
-                destinationFolder = localFallback;
-
-                if (!Directory.Exists(destinationFolder))
-                    Directory.CreateDirectory(destinationFolder);
-            }
-
-            string dataFolder = Path.Combine(destinationFolder, "AsyncData");
-
-            if (!Directory.Exists(dataFolder))
-                Directory.CreateDirectory(dataFolder);
-
-            string destinationPath = Path.Combine(
-                destinationFolder,
-                fileInfo.LastWriteTime.ToString("dd_MM_yyyy") + ".dat"
-            );
-
-            string destFilePath = Path.Combine(
-                Directory.GetCurrentDirectory(),
-                fileInfo.LastWriteTime.ToString("HH_mm_ss_dd_MM_yyyy") + "_temp.dat"
-            );
-
-            string destinationPath1 = Path.Combine(
-                dataFolder,
-                fileInfo.LastWriteTime.ToString("HH_mm_ss_dd_MM_yyyy") + " " + Machine + ".dat"
-            );
-
-            try
-            {
-                ConvertBinToDat(file_path, destFilePath);
-
-                File.Copy(destFilePath, destinationPath, true);
-
-                ConvertBinToDat(destinationPath, destinationPath1);
-
-                loadDat(destinationPath);
-
-                File.Delete(file_path);
-                File.Delete(destFilePath);
-
-                WriteLog("Destination folder: " + destinationFolder);
-                WriteLog("File source: " + file_path);
-                WriteLog("Temp file: " + destFilePath);
-            }
-            catch (Exception ex)
-            {
-                Debug.WriteLine("ProcessSoltecFile error: " + ex.Message);
-            }
+            _pipeline.Poll();
         }
 
         private void WriteLog(string message)
