@@ -114,7 +114,7 @@ namespace asyncDataSoltec
 
         private void asyncData()
         {
-            // The old batch importer wrote directly to STOCKMANAGEMENT.
+            // The old batch importer wrote directly to legacy production database.
             // It is intentionally disabled until a separately approved batch workflow is implemented.
             WriteLog("Legacy asyncData batch import was invoked and blocked.");
             MessageBox.Show(
@@ -365,29 +365,12 @@ namespace asyncDataSoltec
         public static void loadDat(string path)
         {
             throw new NotSupportedException(
-                "loadDat cũ đã bị vô hiệu hóa vì ghi trực tiếp STOCKMANAGEMENT. Hãy dùng Rename-first pipeline.");
+                "loadDat cũ đã bị vô hiệu hóa vì ghi trực tiếp legacy production database. Hãy dùng Rename-first pipeline.");
         }
 
         private void timer3_Tick(object sender, EventArgs e)
         {
-            //DataAccess _ac = new DataAccess();
-            //string query = $"DELETE FROM [STOCKMANAGEMENT].[dbo].[temp_report_seltec_dap] WHERE machine = '{Machine}'";
-            //string InsertData = string.Format(query);
-            //_ac.RunQuery(InsertData);
-            //if (File.Exists(file_path))
-            //{
-            //	string destFilePath = Path.Combine(Directory.GetCurrentDirectory(), "/temp");
-            //	if (!Directory.Exists(destFilePath))
-            //	{
-            //		Directory.CreateDirectory(destFilePath); // Tạo thư mục nếu chưa có
-            //	}
-            //	destFilePath = Path.Combine(Directory.GetCurrentDirectory(), "temp/temp.bin");
-            //	File.Copy(file_path, destFilePath, true);
-            //	string csvFilePath = "/temp/output.dat"; // Output CSV file
-            //	ConvertBinToDat(destFilePath, csvFilePath);
-            //	loadDat(csvFilePath);
-            //	File.Delete(csvFilePath);
-            //}
+            // Reserved for a separately approved maintenance task.
         }
 
         private DateTime GetDateByFileName(string file_path)
