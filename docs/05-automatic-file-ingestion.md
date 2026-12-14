@@ -1,84 +1,66 @@
-# 05 — Pipeline tự động xử lý file Soltec
+# 05 — Pipeline tự động và bảo toàn snapshot
 
-## Mục tiêu và trigger
+## Mục tiêu
 
-Pipeline theo dõi file path_soltec (mặc định C:\Soltec\Pro-Lite\temp.bin), copy file thành .dat, gọi loadDat() để parse và ghi SQL staging.
+Giữ V1, Timer1 100 ms, xử lý ngay khi startup. Kế thừa stable snapshot, retry và archive của V2.
 
-ProcessSoltecFile() được gọi:
-- Một lần trong Form1 constructor.
-- Mỗi lần timer1_Tick chạy.
+## Pipeline mục tiêu
 
-timer1 Enabled trong Designer, không set Interval riêng; WinForms Timer default 100 ms theo source snapshot.
+1. Startup và Timer1 phát hiện path_soltec.
+2. Timer1 đọc fingerprint nhanh, dùng single-flight gate.
+3. Snapshot worker kiểm tra source ổn định, copy vào local temp.
+4. Kiểm tra length và LastWriteTimeUtc trước/sau copy.
+5. Đưa snapshot vào Pending với tên duy nhất.
+6. Parser đọc snapshot, không đọc source đang được Soltec ghi.
+7. Dapper query metadata theo khoảng thời gian file.
+8. Ghép metadata từng record.
+9. Ghi tất cả record file vào jtecweb2 trong một transaction.
+10. Đánh dấu SQL success.
+11. Xuất CSV idempotent.
+12. Đưa file vào PendingUpload và upload raw snapshot lên server.
+13. Complete khi các công đoạn bắt buộc hoàn tất.
+14. Recovery worker tiếp tục state dở sau restart.
 
-## Điều kiện đầu vào
+## Timer1
 
-1. File.Exists(file_path) phải true.
-2. Lấy FileInfo.LastWriteTime.
-3. Nếu LastWriteTime >= DateTime.Now thì return.
-4. Thử tạo server_path; nếu exception khi tạo folder, chuyển sang fallback local.
+100 ms, không phải 1 giờ. Startup xử lý ngay. Timer1 không chạy parser/SQL/upload nặng. 100 ms là chuẩn tạm thời theo xác nhận owner; phải kiểm thử với tốc độ ghi file thực tế của Soltec.
 
-Timestamp cũ hơn hiện tại có thể là cách né file đang ghi, nhưng không chứng minh Soltec đã hoàn tất file. Code không có lock, atomic handoff hoặc kiểm tra file size ổn định.
+## CopyStableFile
 
-## Các bước chi tiết
+Kế thừa V2:
+- Đọc file length và LastWriteTimeUtc trước copy.
+- Copy vào local temp.
+- Đọc lại source length và LastWriteTimeUtc.
+- Nếu source thay đổi thì bỏ snapshot tạm và thử lại.
+- Có thể so sánh hash/nội dung để tránh snapshot lặp.
 
-1. destinationFolder = server_path.
-2. Thử tạo directory.
-3. Nếu thất bại, dùng CurrentDirectory\AsyncData.
-4. Tạo folder con AsyncData bên trong destinationFolder.
-5. Tạo daily path dd_MM_yyyy.dat dựa vào LastWriteTime.
-6. Tạo temp path HH_mm_ss_dd_MM_yyyy_temp.dat trong working directory.
-7. Tạo archive path AsyncData\HH_mm_ss_dd_MM_yyyy {Machine}.dat.
-8. ConvertBinToDat(file_path, tempPath): copy nguyên bytes.
-9. File.Copy(tempPath, dailyPath, true): ghi đè daily file cùng ngày.
-10. ConvertBinToDat(dailyPath, archivePath): tạo bản copy timestamp/machine.
-11. loadDat(dailyPath): parse và insert record.
-12. Nếu không throw, xóa input và temp.
-13. Ghi thông tin path vào app_log.txt.
+## Không xóa nhầm source
 
-## Sơ đồ
+Chỉ xóa source nếu nghiệp vụ Soltec xác nhận app được phép delete. Trước khi xóa phải kiểm tra source vẫn là đúng generation đã snapshot. Nếu source đã cập nhật sau snapshot, không xóa bản mới. Đây là điểm cần xác minh vì V1 hiện xóa temp.bin sau loadDat.
 
-temp.bin exists?
-→ No: return.
-→ Yes: LastWriteTime < Now?
-→ No: return.
-→ Yes: tạo server folder hoặc local fallback.
-→ Copy temp.bin sang temp.dat.
-→ Copy temp.dat sang dd_MM_yyyy.dat (overwrite).
-→ Copy daily file sang AsyncData/timestamp + machine file.
-→ loadDat(daily file).
-→ validate header, parse record 896 bytes, verify CRC, insert temp_report_seltec_dap.
-→ Delete temp.bin và temp.dat.
-→ Write app_log.
+## State
 
-## ConvertBinToDat thực sự làm gì?
+| State | Ý nghĩa |
+|---|---|
+| Pending | Snapshot đã chụp, chưa xử lý |
+| Processing | Đang parse/metadata/SQL |
+| PendingCsv | SQL đã commit, CSV chưa xong |
+| PendingUpload | SQL/CSV xong, server chưa xong |
+| Complete | Các công đoạn bắt buộc đã xong |
+| InComplete | Lỗi tạm thời, retry được |
+| Error | Binary không hợp lệ, giữ để điều tra |
 
-Method dùng File.ReadAllBytes(source) và File.WriteAllBytes(destination). Không decode binary, không đổi encoding, không remove header và không tạo CSV. Đuôi .dat chỉ là tên file đích, content vẫn là bytes nguồn.
+SQL fail thì rollback file và giữ snapshot. SQL success + CSV fail thì retry CSV, không ghi SQL lại. SQL/CSV success + server offline thì retry upload, không ghi SQL lại.
 
-## Daily output và archive
+## Recovery
 
-Daily file tên theo ngày, không có machine/time và được overwrite. Nhiều input trong cùng ngày có thể khiến daily .dat chỉ còn file được xử lý gần nhất.
+Manifest/state local phải bền vững. Sau restart, quét tất cả pending states, không chỉ file mới nhất. Có retry count, last error và backoff. Không xóa snapshot trước khi xác nhận các bước bắt buộc hoàn tất.
 
-Archive copy theo timestamp/machine được tạo trong folder con AsyncData. Tuy nhiên loadDat() được gọi với daily path, không phải archive path.
+## Upload server
 
-Fallback local có thể dẫn tới CurrentDirectory\AsyncData\AsyncData do code tạo folder con sau khi đã chuyển destinationFolder thành AsyncData.
-
-## Lỗi và retry
-
-Khối copy/parse/delete nằm trong try/catch. Catch chỉ Debug.WriteLine exception message; không ghi vào app_log.
-
-Input/temp được xóa sau khi loadDat hoàn tất. Nếu loadDat insert được một số record rồi lỗi:
-- input thường vẫn còn;
-- một phần record đã có thể được commit;
-- retry có thể insert duplicate vì không có transaction toàn file/idempotency key.
-
-## Điểm cần xem trước khi sửa
-
-- Timer1 chạy UI thread, interval mặc định ngắn.
-- Chưa có cơ chế đảm bảo Soltec đã đóng file.
-- Daily .dat overwrite.
-- Không có transaction toàn file.
-- Exception chỉ Debug.WriteLine.
-- Fallback local chưa thấy cơ chế sync back.
-- Cần phối hợp file acknowledgement, SQL commit và retry.
-
-Liên quan: 06-soltec-binary-format.md, 07-database-and-data-access.md, 10-known-issues-and-design-constraints.md.
+- Upload .upload.
+- Verify length/hash.
+- Move/Replace thành file cuối khi filesystem hỗ trợ.
+- Đích tồn tại cùng content: coi là đã upload.
+- Filename trùng khác content: tạo tên mới, không overwrite.
+- Server offline không làm mất local snapshot.

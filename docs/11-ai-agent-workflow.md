@@ -1,80 +1,61 @@
-# 11 — Quy trình làm việc dành cho AI Agent
+# 11 — Quy trình AI Agent
 
-## Mục tiêu
+## Trước khi làm việc
 
-Agent phải hiểu phạm vi thay đổi, giữ nghiệp vụ đã xác nhận, tránh mất dữ liệu và để lại đủ thông tin cho người/agent tiếp theo.
+1. Đọc README.
+2. Đọc 13-approved-architecture-and-decisions.md.
+3. Đọc 14-implementation-todo.md.
+4. Đọc các file chuyên đề.
+5. Kiểm tra branch/commit/status/diff.
+6. Chỉ sửa source khi owner cho phép implementation.
 
-## Khi nhận task
+## Bắt buộc giữ
 
-1. Đọc docs/README.md và tài liệu chuyên đề.
-2. Kiểm tra branch, commit, git status, diff.
-3. Giữ nguyên các thay đổi chưa commit của user.
-4. Xác định task liên quan automatic ingestion, parser, SQL, batch import, Browse, lifecycle/UI, updater hay logging/security.
-5. Nếu nhiều pipeline bị ảnh hưởng, đọc các docs chuyên đề tương ứng.
+- Không rewrite V1.
+- Không nâng .NET Framework 4.8.
+- Timer1 100 ms, startup processing.
+- Dapper tương thích net48.
+- MainDatabase trỏ jtecweb2.
+- SmartManagement chỉ SELECT.
+- Metadata phương án B, match per record.
+- Chỉ 6 SV fields trong temp_report_seltec_dap.
+- Machine dùng cột hiện tại.
+- Chỉ CSV, chưa Excel.
+- Không CLRMD/MemoryReaderHelper.
 
-## Trước khi sửa code
+## Trước mỗi change
 
-Phải ghi nhận:
-- Entry point / event / timer.
-- Input và output files.
-- Parser, DTO, CRC có bị ảnh hưởng không.
-- SQL table và columns được ghi.
-- Error/retry/delete hiện tại.
-- Nguy cơ duplicate, overwrite hoặc mất file.
-- Downstream consumer cần kiểm tra.
+Ghi nhận:
+- Entry point/event/timer.
+- File state và output paths.
+- Parser/record fields ảnh hưởng.
+- SQL database/table/columns.
+- Metadata time range và machine.
+- Transaction boundary/idempotency.
+- CSV/server state.
+- Recovery khi process crash.
+- Đảm bảo không có write sang production.
 
-Không suy schema hoặc nghiệp vụ downstream từ tên biến/tên bảng.
+## Database rules
 
-## Khi triển khai
+- Không ghi STOCKMANAGEMENT.
+- Không ghi DatabaseRepairPart.
+- Exception log local trừ khi jtecweb2 log table được xác nhận.
+- Không hard-code database names trong nhiều câu query.
+- Không chạy migration production.
+- Chỉ add sáu SV columns nullable vào jtecweb2 temp table.
+- Không sửa SmartManagement hoặc tạo index.
 
-- Thay đổi nhỏ nhất đủ giải quyết task.
-- Không trộn thay đổi nghiệp vụ và cleanup không liên quan.
-- Không nhân đôi parser.
-- Dùng parameterized SQL.
-- Dùng using/finally cho tài nguyên.
-- Giữ source file tới khi import được xác nhận bền vững.
-- Xem xét idempotency cho mọi retry.
-- Không commit secret, private key hoặc dữ liệu production.
-- Không sửa generated files trực tiếp nếu có cách sửa designer/project settings đúng.
+## Error handling
 
-## Kiểm thử
+- No metadata khác query failure.
+- SmartManagement timeout: giữ snapshot và retry.
+- No matching status: dùng policy owner chốt.
+- jtecweb2 write fail: rollback toàn file.
+- CSV/server fail sau commit: retry đúng stage, không ghi SQL lại.
 
-Tham chiếu 12-validation-and-roadmap.md. Build đúng .NET Framework 4.8; test parser với fixture; test DB parameterization/resource cleanup; test failure/retry/duplicate/partial import. Không ghi vào production DB nếu chưa được cho phép.
+## Báo cáo
 
-Không tuyên bố đã test nếu chỉ đọc code hoặc chỉ build mà không chạy test.
+Mỗi phase ghi file/method thay đổi, SQL target, migration, tests thực chạy, record count so với V1, metadata mapping, retry/restart behavior và risks.
 
-## Báo cáo hoàn thành
-
-Mỗi task/PR ghi:
-1. Vấn đề và root cause.
-2. Luồng cũ và mới.
-3. File/method thay đổi.
-4. Tác động DB/schema.
-5. Test thực sự chạy và kết quả.
-6. Rủi ro còn lại / điều owner cần xác nhận.
-7. Cách rollback.
-
-## Cập nhật tài liệu cùng PR
-
-- Architecture: 02
-- Config: 03
-- Lifecycle/UI: 04
-- Automatic ingestion: 05
-- Binary parser: 06
-- SQL/DataAccess: 07
-- Batch/Browse/Updater: 08
-- Logging/security: 09
-- Constraints: 10
-- Agent workflow: 11
-- Validation/roadmap: 12
-- Index/routing: README và AI_AGENT_GUIDE
-
-## Cần owner xác nhận trước khi
-
-- Đổi bảng SQL hoặc nghĩa cột.
-- Đổi offset, CRC, version hoặc format.
-- Thay policy skip record hay fail toàn file.
-- Thay retention/archive hoặc delete behavior.
-- Thay fallback khi server share down.
-- Rotate signing certificate hoặc đổi publish process.
-- Đổi updater production.
+Cập nhật docs cùng code. Không tuyên bố đã test nếu chỉ đọc source hoặc build.

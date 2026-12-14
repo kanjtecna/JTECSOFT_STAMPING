@@ -1,88 +1,102 @@
-# 07 — Database và DataAccess
+# 07 — Database, Dapper và metadata
 
-## Kết nối SQL
+## Database target
 
-Ứng dụng kết nối SQL Server, database STOCKMANAGEMENT. DataAccess.cs hiện hard-code connection string, chứa credential dạng plaintext. Không copy credential vào docs/chat/issue; xem 09-logging-errors-and-security.md.
+- Database ghi thử nghiệm: jtecweb2.
+- STOCKMANAGEMENT production không được ghi.
+- SmartManagement chỉ SELECT.
+- Chỉ jtecweb2.dbo.temp_report_seltec_dap thêm metadata.
+- Không thêm SV fields vào ReportSeltec_DAP.
+- Không thay IDENTITY hoặc field hiện hữu.
 
-Repository không chứa DDL hoặc migration. Schema, datatype, nullability, indexes và triggers chưa được xác minh.
+## Một connection string trung tâm
 
-## Các bảng được ghi
+MainDatabase có Initial Catalog = jtecweb2. Query/insert vào target dùng dbo.TableName. Query metadata dùng SmartManagement.dbo.Control_ProgramStamping_Status.
 
-| Bảng | Entry point | Vai trò suy ra từ cách dùng |
+Điều này chỉ hoạt động nếu hai database cùng SQL Server instance và login có quyền SELECT source. Nếu khác instance, phải dùng hai connection strings hoặc lựa chọn DBA phê duyệt; không tự tạo linked server.
+
+## Target table hiện có
+
+Owner cung cấp jtecweb2.dbo.temp_report_seltec_dap với:
+- id int IDENTITY(1,1).
+- no int.
+- code nvarchar(50).
+- data varchar(max).
+- machine nvarchar(50).
+- warning/good/bad/peak/meas/T1/T2/T3/TD/shift nvarchar(10).
+- created_at datetime.
+- data_date datetime.
+
+Không drop/recreate và không đổi schema các cột cũ.
+
+## Sáu cột metadata SV
+
+| Nguồn | Đích | Kiểu |
 |---|---|---|
-| STOCKMANAGEMENT.dbo.temp_report_seltec_dap | Form1.loadDat() | Bảng staging/tạm cho automatic pipeline |
-| STOCKMANAGEMENT.dbo.ReportSeltec_DAP | Form1.asyncData() | Bảng report/final cho batch import |
-| STOCKMANAGEMENT.dbo.Log_Exception_Winform | Program.Application_ThreadException | UI exception log |
+| TimeInput | SVTimeInput | datetime NULL |
+| MemberInput | SVMemberInput | varchar(15) NULL |
+| NameMemberInput | SVNameMemberInput | nvarchar(50) NULL |
+| NumberLot | SVNumberLot | varchar(50) NULL |
+| CodeProduct | SVCodeProduct | varchar(50) NULL |
+| NumberCable | SVNumberCable | nvarchar(50) NULL |
 
-Đây là suy luận theo tên/cách sử dụng, không phải xác nhận lifecycle của bảng. Cần tìm SQL jobs, views, reports hoặc service đọc các bảng trước khi đổi schema.
+String collation theo DDL owner: SQL_Latin1_General_CP1_CI_AS. Không thêm SVMachine. Source Machine dùng cột machine hiện tại, vì đã xác nhận bằng Environment.MachineName.
 
-## Automatic pipeline → temp_report_seltec_dap
+Chỉ select và persist sáu trường trên; ID được chọn nội bộ để tie-break, không lưu.
 
-loadDat(path):
-1. Mở file và parse header/record.
-2. Validate signature + CRC.
-3. Decode Record_st.
-4. Serialize JSON bằng Newtonsoft.Json.
-5. INSERT từng record vào temp_report_seltec_dap qua DataAccess.RunQuery().
+## Phương án B
 
-Các cột được truyền:
-- data: JSON payload.
-- machine: Environment.MachineName.
-- warning, good, bad, peak, meas, T1, T2, T3, TD, shift: fields record.
-- data_date: DateTime.Now tại thời điểm insert.
-- no: record number.
-- created_at: thời điểm đo trong record_st._date.
+Với mỗi file:
+- MinRecordTime = min Record_st._date.
+- MaxRecordTime = max Record_st._date.
+- Query một lần bằng Dapper: anchor row mới nhất có TimeInput <= MinRecordTime và mọi row có MinRecordTime < TimeInput <= MaxRecordTime.
+- Filter theo Machine, TimeInput IS NOT NULL.
+- Chỉ select ID, TimeInput, MemberInput, NameMemberInput, NumberLot, CodeProduct, NumberCable.
+- Sort TimeInput, ID; mỗi record chọn status mới nhất TimeInput <= record._date; nếu trùng TimeInput thì ID cao hơn thắng.
 
-Cần xác nhận schema và downstream; không tự đổi ý nghĩa hai timestamp.
+Không query một lần cho từng record. Không tạo index hoặc sửa SmartManagement.
 
-## Batch pipeline → ReportSeltec_DAP
+### Pseudocode SQL read-only
 
-asyncData():
-- Parse .bin files trong working directory.
-- Dedupe trong memory bằng HashSet/GroupBy theo _no và _date.
-- Insert mỗi record vào ReportSeltec_DAP.
+    SELECT status rows
+    FROM SmartManagement.dbo.Control_ProgramStamping_Status
+    WHERE Machine = @Machine
+      AND TimeInput IS NOT NULL
+      AND (
+          TimeInput in the requested record time range
+          OR row is the latest row at/before MinRecordTime
+      )
+    ORDER BY TimeInput, ID;
 
-Code đặt data_date = now (thời điểm xử lý), created_at = item._date (thời điểm đo). Không giả định hai bảng có cùng schema hoặc lifecycle.
+Đây là mô tả query logic; implementation phải xử lý anchor row và range rows đúng như tài liệu 13.
 
-## So sánh pipeline
+## Thời gian
 
-| Tiêu chí | loadDat() | asyncData() |
-|---|---|---|
-| Trigger | Startup + timer1 qua ProcessSoltecFile | Handler button2_Click (chưa thấy Designer wiring) |
-| Input | path_soltec / daily .dat | *.bin trong CurrentDirectory |
-| Destination | temp_report_seltec_dap | ReportSeltec_DAP |
-| Dedupe | Không thấy | HashSet/GroupBy trong lần chạy |
-| Invalid record | Thường throw | Một số trường hợp continue |
-| Transaction toàn file | Không | Không |
+TimeInput và Record_st._date phải cùng timezone/clock. Không dùng thời điểm xử lý file thay cho record time. Không chọn status tương lai.
 
-## DataAccess.cs
+## No metadata vs query failure
 
-- RunQuery(string): mở field connection, tạo SqlCommand raw SQL, timeout 1800 giây, dùng SqlDataAdapter.Fill trả DataTable, rồi close connection.
-- OpenConnect/CloseConnect: mở/đóng field connection; CloseConnect còn gọi ClearPool.
-- ExcuteQuery(string): tạo SqlCommand nhưng không gán Connection và không gọi Execute; có vẻ chưa hoàn thiện.
-- ExecuteNonQuery(...): tạo command nhưng không gán field connection; sau đó gọi command.Connection.Open() khi connection có thể null.
-- ExecuteScalar(string): tương tự không gán connection và không close/dispose đầy đủ.
-- GetDataTabale(string): gán command vào field connection và Fill DataTable.
-- sqlBulkCopy(...): tham số destination không được sử dụng; DestinationTableName hard-code; resource lifecycle chưa dispose rõ ràng.
+Đề xuất cần owner chốt:
+- Query thành công nhưng không có row <= record time: giữ Soltec record, SV fields NULL, warning.
+- Query lỗi/timeout: giữ snapshot retry; không coi là không có metadata.
 
-Trong Form1 snapshot hiện tại chủ yếu dùng RunQuery().
+## Dapper và transaction
 
-## Rủi ro SQL
+- Dapper tương thích net48, giữ SqlClient provider tương thích V1.
+- Query status bằng Dapper một lần/file.
+- Insert bằng Dapper parameters.
+- Một transaction cho tất cả record của một file.
+- Commit toàn bộ hoặc rollback toàn bộ.
+- Giữ JSON data, data_date/created_at semantics và field Soltec.
+- IDENTITY không được insert.
+- Idempotency dự kiến machine + no + created_at; kiểm tra duplicate hiện có trước khi thêm constraint.
 
-1. SQL ghép string.Format, bao gồm JSON; dấu nháy đơn có thể làm query lỗi hoặc tạo injection.
-2. Không dùng SqlParameter.
-3. Không transaction toàn file.
-4. Retry có thể ghi duplicate sau partial insert.
-5. Không có idempotency key thể hiện trong repo.
-6. Insert từng record, không bulk insert.
-7. Connection/resource lifecycle chưa chắc chắn.
-8. Không có DDL để xác nhận schema.
+## Audit mọi SQL write
 
-## Quy tắc sửa
+V1 hiện có các write paths cần đổi:
+1. loadDat → temp_report_seltec_dap: target jtecweb2.
+2. asyncData → ReportSeltec_DAP: target jtecweb2 nếu còn dùng; xác nhận bảng tồn tại.
+3. Program UI exception → hiện ghi STOCKMANAGEMENT Log_Exception_Winform; chuyển local log trừ khi có bảng log jtecweb2 được xác nhận.
+4. DataAccess.sqlBulkCopy → hiện hard-code DatabaseRepairPart; sửa hoặc loại bỏ.
 
-- Dùng parameterized SQL và SqlParameter kiểu/size rõ ràng.
-- Dùng using cho connection, command, adapter, bulk copy.
-- Xác minh DDL và downstream trước khi đổi column.
-- Xác minh business key trước khi thêm unique/upsert.
-- Thiết kế transaction/idempotency cùng với file acknowledgement.
-- Không test production DB khi chưa có phép.
+Không còn INSERT/UPDATE/DELETE nào được ghi STOCKMANAGEMENT hoặc database khác trong bản test.

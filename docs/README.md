@@ -1,58 +1,64 @@
 # JTECSOFT_STAMPING — Tài liệu dự án
 
-Bộ tài liệu này được chia thành các chuyên đề độc lập. Mở đúng file theo chủ đề cần hiểu, không cần đọc một tài liệu dài duy nhất.
+Bộ tài liệu chia theo chuyên đề. **Quyết định triển khai chính thức cho đợt nâng cấp hiện tại nằm trong 13-approved-architecture-and-decisions.md và 14-implementation-todo.md.**
 
-**Snapshot source đã khảo sát:** nhánh main, commit 955cbb86e94de8b320980c82a3a5a8072ecb05ff (14-12-2026). Trước khi sửa code, hãy kiểm tra branch/commit mới nhất và xác nhận hành vi chưa thay đổi.
+## Trạng thái nâng cấp
+
+- Giữ V1: WinForms, .NET Framework 4.8.
+- Timer1 mục tiêu 100 ms, xử lý ngay khi khởi động.
+- Dùng Dapper tương thích .NET Framework 4.8.
+- Mọi thao tác ghi thử nghiệm phải vào jtecweb2.
+- SmartManagement chỉ là nguồn SELECT metadata.
+- Metadata ghép theo từng record: TimeInput mới nhất nhưng không vượt Record_st._date.
+- Chỉ bổ sung sáu cột SV vào jtecweb2.dbo.temp_report_seltec_dap; dùng cột machine hiện hữu.
+- Chỉ xuất CSV; Excel chưa triển khai.
+- Chưa chỉnh sửa source code hoặc database trong đợt cập nhật tài liệu này.
 
 ## Bắt đầu nhanh
 
-- Người mới hoặc AI Agent: đọc AI_AGENT_GUIDE.md, 01-project-overview.md và 02-architecture-and-source-map.md.
-- Luồng tự động lấy dữ liệu: 05-automatic-file-ingestion.md.
-- Định dạng binary / CRC / Record_st: 06-soltec-binary-format.md.
-- SQL / bảng / DataAccess: 07-database-and-data-access.md.
-- Khởi động, Timer, tray icon: 04-app-lifecycle-and-ui.md.
-- Batch import, Browse, updater: 08-manual-import-and-update.md.
-- Logging, lỗi, bảo mật: 09-logging-errors-and-security.md.
+1. AI Agent đọc AI_AGENT_GUIDE.md.
+2. Đọc 13-approved-architecture-and-decisions.md.
+3. Đọc 14-implementation-todo.md.
+4. Đọc tài liệu chuyên đề phù hợp.
+5. Kiểm tra branch/commit/git status trước khi sửa code.
 
 ## Danh mục
 
 | File | Nội dung |
 |---|---|
-| AI_AGENT_GUIDE.md | Điểm vào nhanh, nguyên tắc và định tuyến tài liệu cho agent. |
-| 01-project-overview.md | Mục đích, công nghệ, phạm vi và thuật ngữ. |
-| 02-architecture-and-source-map.md | Kiến trúc, sơ đồ component, trách nhiệm file source. |
-| 03-configuration.md | config.ini, App.config, đường dẫn và triển khai. |
-| 04-app-lifecycle-and-ui.md | Program.Main, Form1, Mutex, Timer, NotifyIcon, UI events. |
-| 05-automatic-file-ingestion.md | Theo dõi temp.bin, copy/archive, parse, delete và retry. |
-| 06-soltec-binary-format.md | Header, record, offset, DTO, CRC32B, parser risks. |
-| 07-database-and-data-access.md | Hai pipeline SQL, bảng đích, column mapping, DataAccess. |
-| 08-manual-import-and-update.md | asyncData, Browse, cleanup complete, AutoUpdate. |
-| 09-logging-errors-and-security.md | app_log, SQL exception log, credential, SQL injection, resource lifecycle. |
-| 10-known-issues-and-design-constraints.md | Known issues, các hành vi phải phân biệt, invariants. |
-| 11-ai-agent-workflow.md | Quy trình agent trước/sau khi sửa code. |
-| 12-validation-and-roadmap.md | Checklist test, thông tin cần xác minh, roadmap. |
+| AI_AGENT_GUIDE.md | Điểm vào dành cho AI Agent. |
+| 01-project-overview.md | Mục đích, công nghệ, phạm vi. |
+| 02-architecture-and-source-map.md | Kiến trúc và quan hệ source. |
+| 03-configuration.md | Connection string trung tâm và paths. |
+| 04-app-lifecycle-and-ui.md | WinForms lifecycle, Timer1 100 ms, workers. |
+| 05-automatic-file-ingestion.md | Snapshot và pipeline tự động. |
+| 06-soltec-binary-format.md | Header, record, CRC, parser. |
+| 07-database-and-data-access.md | jtecweb2, SmartManagement, Dapper, metadata mapping. |
+| 08-manual-import-and-update.md | Batch import, Browse, CSV, updater. |
+| 09-logging-errors-and-security.md | Logging, secrets, SQL security. |
+| 10-known-issues-and-design-constraints.md | Rủi ro và invariants. |
+| 11-ai-agent-workflow.md | Quy trình agent. |
+| 12-validation-and-roadmap.md | Checklist kiểm thử và nghiệm thu. |
+| 13-approved-architecture-and-decisions.md | Hợp đồng kiến trúc/decisions đã xác nhận. |
+| 14-implementation-todo.md | TODO theo phase. |
 
-## Định tuyến theo task
+## Định tuyến
 
 | Task | Đọc |
 |---|---|
-| Cấu hình máy Soltec / thư mục server | 03 → 05 → 10 |
-| Thay đổi phát hiện file mới | 04 → 05 → 10 → 12 |
-| Parser / CRC / Record_st | 06 → 05 → 07 → 10 → 12 |
-| SQL / bảng / column mapping | 07 → 09 → 10 → 12 |
-| Startup / Timer / tray | 04 → 09 |
-| Batch import / Browse | 08 → 06 → 07 → 10 |
-| AutoUpdate | 08 → 03 → 09 |
-| Refactor kiến trúc | 02 → 10 → 11 → 12 |
+| Timer/snapshot | 04 → 05 → 10 → 12 → 13 |
+| Binary parser | 06 → 05 → 07 → 12 |
+| Metadata SmartManagement | 07 → 13 → 14 |
+| SQL jtecweb2/Dapper | 07 → 09 → 13 → 14 |
+| Connection/path | 03 → 05 → 07 |
+| CSV | 08 → 05 → 12 |
+| Bắt đầu task nâng cấp | AI_AGENT_GUIDE → 13 → 14 |
 
-## Quy ước độ tin cậy
+## Quy ước
 
-- Đã thấy trong code: được thể hiện trực tiếp trong source.
-- Suy luận: dựa trên tên bảng/biến hoặc cách gọi; cần xác nhận.
-- Chưa xác minh: cần DDL, file mẫu, môi trường vận hành hoặc owner xác nhận.
-
-Repository không có DDL SQL, test project, tài liệu binary chính thức hoặc source AutoUpdate.exe. Không biến suy luận thành sự thật đã xác nhận.
-
-## Duy trì tài liệu
-
-Cập nhật file chuyên đề tương ứng cùng PR với code. Nếu thay đổi kiến trúc hoặc cấu trúc docs, cập nhật cả file này và AI_AGENT_GUIDE.md. Không ghi password, connection string đầy đủ, private key hoặc dữ liệu sản xuất nhạy cảm.
+- Nội dung đã xác nhận: yêu cầu trực tiếp của owner.
+- Đề xuất kỹ thuật: cần kiểm thử hoặc owner chốt.
+- Cần xác minh: phụ thuộc DDL, file mẫu, SQL instance hoặc máy vận hành.
+- Không tự suy luận schema/downstream.
+- Không chạy lệnh ghi production.
+- SmartManagement không được sửa schema hoặc tạo index.

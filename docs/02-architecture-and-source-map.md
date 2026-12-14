@@ -1,71 +1,71 @@
 # 02 — Kiến trúc và bản đồ source
 
-## Kiến trúc hiện tại
+## Nền tảng mục tiêu
 
-Ứng dụng là WinForms đơn project. Phần lớn orchestration, file I/O, binary parsing và database calls nằm trong Form1.cs. DataAccess.cs chỉ là helper SQL, chưa phải tầng repository độc lập.
+Giữ nguyên V1: Windows Forms, .NET Framework 4.8, AsyncDataSoltec.sln và project asyncDataSoltec. Soltec tiếp tục tạo file temp.bin như cách hiện tại. Không chuyển sang .NET 8 và không lấy V3 làm nền tảng.
 
-## Sơ đồ thành phần
+## Kiến trúc nâng cấp mục tiêu
 
 Soltec Pro-Lite
-→ path_soltec / temp.bin
-→ Form1
-→ ProcessSoltecFile() hoặc asyncData()
-→ ConvertBinToDat() / loadDat() / Record_st / CRC32B
-→ DataAccess.cs
-→ SQL Server / STOCKMANAGEMENT
-→ báo cáo hoặc consumer bên ngoài repository.
+→ temp.bin
+→ Timer1 100 ms + startup processing
+→ stable local snapshot
+→ SoltecBinaryParser (ReadExactly + header/record/CRC validation)
+→ StampingStatusRepository (Dapper SELECT SmartManagement)
+→ MetadataMatcher (TimeInput <= từng record._date)
+→ StampingDataRepository (Dapper transaction, jtecweb2)
+→ CSV exporter
+→ Server archive queue/retry.
 
-Form1 cũng phụ trách UI, Timer, Browse handler và checkUpdate().
+SmartManagement chỉ là nguồn đọc metadata. Tất cả ghi dữ liệu thử nghiệm trong app đi tới jtecweb2.
 
-## Quan hệ phụ thuộc
+## Quan hệ component mục tiêu
 
-- Program.cs tạo Form1 và đăng ký UI ThreadException.
-- Form1 đọc config, quản lý Timer và gọi các method xử lý.
-- Form1 gọi trực tiếp DataAccess; không có DI container hoặc repository interface.
-- loadDat() tự parse file, sau đó gọi DataAccess.RunQuery().
-- asyncData() có parser riêng và gọi DataAccess.RunQuery().
-- Record_st được serialize JSON trước khi ghi SQL.
-- CRC32B kiểm tra CRC từng record.
-- Các consumer downstream của bảng SQL không nằm trong repository.
-
-## Cấu trúc source
-
-| Path | Trách nhiệm |
+| Thành phần | Trách nhiệm |
 |---|---|
-| AsyncDataSoltec.sln | Solution mapping |
-| asyncDataSoltec/Program.cs | Entry point, Mutex, exception handler |
-| asyncDataSoltec/Form1.cs | Nghiệp vụ chính, parser, I/O, SQL, update |
-| asyncDataSoltec/Form1.Designer.cs | Controls, Timer, NotifyIcon, event wiring |
-| asyncDataSoltec/Form1.resx | Tài nguyên Form |
-| asyncDataSoltec/DataAccess.cs | SQL helper |
-| asyncDataSoltec/config.ini | Runtime paths |
-| asyncDataSoltec/App.config | Runtime .NET và appSettings legacy |
-| asyncDataSoltec/asyncDataSoltec.csproj | Target framework, references, package, publish |
-| asyncDataSoltec/Properties/* | Assembly/resource/settings generated |
+| Program.cs | Mutex, WinForms startup, exception handler |
+| Form1 | UI, Timer, điều phối worker |
+| Config | Database connection và absolute paths |
+| SnapshotService | CopyStableFile, fingerprint, local snapshot |
+| SoltecBinaryParser | Parse toàn file và trả Record_st list |
+| StampingStatusRepository | Dapper query theo Machine/time range |
+| MetadataMatcher | Ghép status với từng record theo phương án B |
+| StampingDataRepository | Dapper parameters, transaction vào jtecweb2 |
+| CsvExportService | CSV idempotent |
+| ServerArchiveService | Upload .upload, verify, finalize |
+| RecoveryService | Tiếp tục state dang dở sau restart |
+| LocalLogger | Lưu lỗi/trạng thái local |
 
-## Method trọng tâm trong Form1.cs
+Đây là kiến trúc mục tiêu; chưa phải code hiện tại. Tách dần các service, không rewrite toàn dự án.
 
-| Method/class | Vai trò |
+## Source hiện tại
+
+| File | Vai trò |
 |---|---|
-| Form1() | Đọc config, gọi ProcessSoltecFile() ngay khi khởi tạo |
-| timer1_Tick | Gọi lại ProcessSoltecFile() |
-| ProcessSoltecFile() | Automatic file ingestion pipeline |
-| ConvertBinToDat() | Copy nguyên bytes |
-| loadDat() | Parse và ghi staging table |
-| asyncData() | Batch parse/import vào report table |
-| Record_st | DTO record |
-| CRC32B | CRC calculator |
-| checkUpdate() | Kiểm tra bản cập nhật |
-| PingToAddress() | Ping host |
-| WriteLog() | Ghi app_log.txt |
+| Program.cs | Entry point, Mutex, UI ThreadException |
+| Form1.cs | Timer, I/O, parser, SQL, update |
+| Form1.Designer.cs | Controls, Timer, NotifyIcon, event wiring |
+| DataAccess.cs | Raw SqlClient helper, cần thay bằng Dapper repository |
+| config.ini | path_soltec, path_browse, server_path |
+| App.config | .NET Framework 4.8 và appSettings cũ |
+| asyncDataSoltec.csproj | Project .NET Framework 4.8, NuGet references |
 
-## Đặc điểm kiến trúc cần nhớ
+## Methods trọng tâm
 
-- Không có dependency injection.
-- Không có application service riêng.
-- Không có abstraction cho file source, parser hoặc repository.
-- Hai parser lặp logic decode.
-- File I/O, SQL và UI events cùng nằm trong Form1.
-- Snapshot không có test project.
+- Form1() đọc config và gọi ProcessSoltecFile ngay.
+- timer1_Tick gọi ProcessSoltecFile.
+- ProcessSoltecFile là automatic pipeline.
+- ConvertBinToDat copy nguyên bytes, không parse.
+- loadDat parse và ghi temp_report_seltec_dap.
+- asyncData batch import ghi ReportSeltec_DAP.
+- Record_st là DTO binary.
+- CRC32B kiểm tra CRC.
+- checkUpdate kiểm tra updater.
 
-Khi refactor, tách dần theo trách nhiệm (configuration, parser, import service, repository, UI), giữ baseline bằng test và tránh rewrite không cần thiết.
+## Các thay đổi kiến trúc bị loại trừ
+
+- Không dùng CLRMD/MemoryReaderHelper.
+- Không chuyển sang .NET 8.
+- Không chuyển sang database jtecweb2 schema của V3.
+- Không thêm SV metadata vào ReportSeltec_DAP.
+- Không triển khai Excel trong đợt này.

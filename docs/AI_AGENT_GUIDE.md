@@ -1,39 +1,62 @@
 # AI Agent Guide — JTECSOFT_STAMPING
 
-Đây là trang điều hướng dành cho AI Agent. Nội dung chi tiết được tách theo chủ đề trong thư mục docs.
+Đây là trang điều hướng. Hợp đồng triển khai hiện tại nằm trong 13-approved-architecture-and-decisions.md và 14-implementation-todo.md.
 
-## Quy trình bắt đầu
+## Trình tự bắt buộc
 
-1. Đọc README.md để xác định tài liệu theo task.
-2. Khi mới nhận repository, đọc 01-project-overview.md và 02-architecture-and-source-map.md.
-3. Trước khi sửa code, đọc 11-ai-agent-workflow.md và 10-known-issues-and-design-constraints.md.
-4. Kiểm tra branch, commit, git status và diff; không giả định working tree sạch hoặc giống main.
-5. Mở đúng source method liên quan để xác minh tài liệu còn khớp snapshot.
+1. Đọc README.md.
+2. Đọc 13-approved-architecture-and-decisions.md.
+3. Đọc 14-implementation-todo.md.
+4. Đọc file chuyên đề của task.
+5. Kiểm tra branch, commit, git status và diff.
+6. Chỉ sửa source khi owner cho phép bắt đầu implementation.
 
-## Chọn tài liệu theo task
+## Quyết định owner đã xác nhận
 
-- Cấu hình/đường dẫn: 03-configuration.md
-- Startup, Timer, NotifyIcon, UI: 04-app-lifecycle-and-ui.md
-- Automatic pipeline: 05-automatic-file-ingestion.md
-- Binary parser / CRC / record fields: 06-soltec-binary-format.md
-- SQL / DataAccess: 07-database-and-data-access.md
-- Batch / Browse / updater: 08-manual-import-and-update.md
-- Logging / security: 09-logging-errors-and-security.md
-- Known issues / invariants: 10-known-issues-and-design-constraints.md
-- Agent workflow: 11-ai-agent-workflow.md
-- Validation / roadmap: 12-validation-and-roadmap.md
+- Giữ V1: WinForms, .NET Framework 4.8.
+- Timer1 100 ms, xử lý ngay khi khởi động; không lấy chu kỳ 1 giờ của V2.
+- Dùng Dapper nhưng không nâng .NET lên 8.
+- Ghi dữ liệu thử nghiệm vào jtecweb2; không ghi STOCKMANAGEMENT production.
+- Một connection string trung tâm trỏ jtecweb2; đọc SmartManagement bằng tên database 3 phần nếu cùng SQL Server instance.
+- Metadata ghép phương án B theo từng record: latest TimeInput <= Record_st._date.
+- Chỉ thêm sáu cột SV vào dbo.temp_report_seltec_dap.
+- Machine dùng cột machine hiện hữu; không thêm SVMachine.
+- Chỉ xuất CSV; chưa Excel.
+- Không dùng CLRMD/MemoryReaderHelper.
+- Không sửa schema SmartManagement và không tạo index trên đó.
 
-## Các nguyên tắc bắt buộc
+## Các ràng buộc bắt buộc
 
-- Không gộp loadDat() và asyncData(): chúng ghi vào hai bảng SQL khác nhau.
-- ConvertBinToDat() chỉ copy bytes, không decode binary.
-- Browse handler chỉ copy file, không insert SQL.
-- Không đổi offset, record length, accepted version hoặc CRC nếu chưa có file mẫu và kiểm thử.
-- Không đổi ý nghĩa/thứ tự data_date và created_at khi chưa xác minh DDL/downstream.
-- Không xóa input trước khi xác nhận dữ liệu đã được ghi bền vững.
-- Không thêm secrets vào source, docs, log hoặc fixture.
-- Không rewrite toàn app cho một task cục bộ.
+- Timer1 phải đặt Interval = 100 ms tường minh.
+- Timer1 chỉ phát hiện/chụp snapshot; không query SQL, parse dài hoặc upload trên UI thread.
+- Snapshot có tên duy nhất và không overwrite.
+- Parser dùng ReadExactly-style, validate header/record/type/CRC.
+- Metadata query batch theo khoảng thời gian file, không query từng record.
+- Transaction theo toàn file; retry idempotent.
+- SQL parameterized; connection string tập trung.
+- SQL source query lỗi: giữ snapshot và retry, không coi là no metadata.
+- Không xóa temp.bin nếu source đổi sau snapshot.
+- Tất cả SQL write cũ phải được rà soát và chuyển khỏi STOCKMANAGEMENT/DatabaseRepairPart.
+- Exception logging chuyển local nếu chưa xác nhận bảng log trong jtecweb2.
 
-## Snapshot và giới hạn
+## Điểm còn cần xác minh
 
-Source được phân tích: main tại commit 955cbb86e94de8b320980c82a3a5a8072ecb05ff, ngày 14-12-2026. Schema SQL, Soltec official spec, hành vi ghi file của phần mềm nguồn và downstream consumers chưa được xác minh độc lập. Xem 12-validation-and-roadmap.md.
+- jtecweb2 và SmartManagement có cùng SQL Server instance không.
+- dbo.ReportSeltec_DAP có tồn tại trong jtecweb2 nếu batch import còn dùng không.
+- Khi query thành công nhưng không có metadata tại record time: đề xuất lưu record với SV fields NULL và cảnh báo; cần owner chốt.
+- TimeInput và Record_st._date có cùng timezone/clock không.
+- CSV daily hay fragment theo snapshot; phải bảo đảm retry không append duplicate.
+
+## Liên kết tài liệu
+
+- Architecture/decisions: 13-approved-architecture-and-decisions.md
+- TODO: 14-implementation-todo.md
+- Config: 03-configuration.md
+- Lifecycle: 04-app-lifecycle-and-ui.md
+- Snapshot: 05-automatic-file-ingestion.md
+- Binary: 06-soltec-binary-format.md
+- Dapper/database: 07-database-and-data-access.md
+- CSV: 08-manual-import-and-update.md
+- Validation: 12-validation-and-roadmap.md
+
+**Trạng thái hiện tại:** chỉ cập nhật tài liệu; chưa sửa source, chưa chạy migration, chưa thực hiện SQL write.

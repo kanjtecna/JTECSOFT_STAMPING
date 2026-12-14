@@ -1,77 +1,50 @@
-# 04 — Vòng đời ứng dụng và giao diện
+# 04 — Vòng đời WinForms và Timer
 
-## Program.Main
+## Nền tảng
 
-Program.cs:
-1. Đăng ký Application.ThreadException.
-2. Lấy Mutex tên cố định GetDataDap.
-3. Nếu Mutex không lấy được, hiện thông báo ứng dụng đang chạy rồi thoát.
-4. Bật Visual Styles.
-5. Application.Run(new Form1()).
-6. Khi message loop kết thúc, release Mutex.
+Giữ WinForms .NET Framework 4.8. Không đổi sang Windows Service hoặc .NET 8.
 
-Mutex cố định, không phân biệt user/session/machine. Không đổi tên nếu chưa đánh giá tác động.
+## Startup
 
-## Form1 constructor
+1. Program.Main đăng ký exception handler và lấy Mutex.
+2. Application.Run tạo Form1.
+3. Form1 đọc config.
+4. Form1 tiếp nhận file hiện có ngay khi khởi động.
+5. Timer1 tiếp tục polling.
 
-1. InitializeComponent().
-2. Đọc config.ini.
-3. Nạp file_path, file_browse, server_path.
-4. Ghi path vào app_log.txt.
-5. Đưa form xuống góc dưới bên phải vùng làm việc.
-6. Đặt FixedSingle và Minimized.
-7. Gọi ProcessSoltecFile() ngay.
+Startup scan và Timer1 phải dùng chung single-flight gate để tránh xử lý cùng file hai lần.
 
-Vì vậy file có sẵn có thể được xử lý ngay trong lúc tạo Form, trước khi user tương tác.
+## Timer1 — yêu cầu đã chốt
 
-## Timer
+- Interval mục tiêu 100 ms.
+- V1 hiện Enabled=true nhưng không set Interval; WinForms default là 100 ms.
+- Khi nâng cấp phải set Interval=100 tường minh.
+- Không dùng 1 giờ của V2 hoặc 10 giây của V3.
+- Owner sẽ xác minh/cập nhật thông số phát sinh file của Soltec sau; hiện tại giữ 100 ms.
 
-| Timer | Designer | Handler | Hành vi |
-|---|---|---|---|
-| timer1 | Enabled=true; không set Interval riêng | timer1_Tick | Gọi ProcessSoltecFile() |
-| timer2 | Enabled=true; Interval=900000 ms | timer2_Tick | Rỗng |
-| timer3 | Enabled=true; Interval=900000 ms | timer3_Tick | Chỉ còn comment |
+Timer1 chỉ:
+1. Kiểm tra file tồn tại.
+2. Lấy fingerprint nhanh.
+3. Check single-flight.
+4. Schedule snapshot worker.
+5. Return.
 
-WinForms Timer mặc định Interval = 100 ms nếu không được gán khác. Designer snapshot không gán Interval cho timer1, do đó theo source hiện tại timer1 dùng mặc định. Kiểm tra runtime code nếu có thay đổi interval nơi khác.
+Không chạy parser, Dapper, SQL transaction, CSV hoặc server upload trên UI thread.
 
-Timer chạy trên UI thread; tác vụ file/SQL nặng có thể làm UI không phản hồi.
+## Background work
 
-## Minimize và NotifyIcon
+- Snapshot worker: stable copy, verify source.
+- Processing worker: parser, metadata matcher, SQL transaction.
+- CSV worker: export/retry.
+- Archive worker: upload/retry.
+- Recovery worker: đọc Pending/InComplete sau restart.
 
-- OnResize: khi WindowState là Minimized thì gọi Hide().
-- NotifyIcon Visible=true.
-- Double-click NotifyIcon hiển thị Form và đưa WindowState về Normal.
-- Label nhắc người vận hành thu nhỏ, không tắt chương trình.
+Workers cần giới hạn concurrency, cancellation và log rõ ràng. Không tạo Task.Run mỗi tick không kiểm soát.
 
-Đây là WinForms app chạy trong message loop, không phải Windows Service. Khi user log off hoặc process bị kill, ứng dụng không tiếp tục chạy.
+## Timer2/Timer3
 
-## Controls được thấy trong Designer
+V1 có timer2/timer3 interval 15 phút nhưng handler hiện rỗng/comment. Có thể tái sử dụng để recovery/retry sau khi xác định nhiệm vụ, nhưng không ảnh hưởng Timer1 100 ms.
 
-- label1, label2
-- pictureBox1
-- timer1, timer2, timer3
-- notifyIcon1
-- txtFilePath
-- button1 caption Browse
-- openFileDialog1
+## Minimize và Mutex
 
-button1_Click là Browse handler.
-
-Lưu ý: Form1.cs có method button2_Click và button2_Click_1, nhưng Form1.Designer.cs snapshot không khai báo button2 hoặc event binding tương ứng. Không khẳng định chúng là nút đang hiển thị/được người dùng bấm; cần xác minh lại khi làm task liên quan.
-
-## Handler phụ
-
-- Form1_Load gọi checkUpdate().
-- pictureBox1_Click rỗng.
-- openFileDialog1_FileOk rỗng.
-- timer2_Tick rỗng.
-- timer3_Tick chỉ comment.
-- button2_Click_1 có logic toggle CheckReadfile và có thể gọi ProcessSoltecFile nhưng chưa thấy wiring trong Designer.
-
-## Sơ đồ vòng đời
-
-Program.Main → đăng ký exception → Mutex → Application.Run(Form1)
-→ InitializeComponent → load config → minimize → ProcessSoltecFile initial call
-→ message loop → timer1 Tick / Form Load / NotifyIcon events.
-
-Event ordering cụ thể cần xét WinForms message loop; initial call trong constructor là độc lập với Timer tick.
+Giữ NotifyIcon/minimize behavior V1. Ứng dụng vẫn cần process đang chạy trong user session; không coi là Windows Service. Không kill cưỡng bức instance đang ghi file/SQL. Recovery phải chạy được sau restart.
