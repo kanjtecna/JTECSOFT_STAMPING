@@ -1,0 +1,45 @@
+name: Build Soltec WinForms (.NET Framework 4.8)
+
+on:
+  push:
+    branches:
+      - feature/stamping-rename-first
+  pull_request:
+    branches:
+      - main
+
+jobs:
+  build-release:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup MSBuild
+        uses: microsoft/setup-msbuild@v2
+
+      - name: Setup NuGet
+        uses: NuGet/setup-nuget@v2
+
+      - name: Restore packages
+        run: nuget restore AsyncDataSoltec.sln -NonInteractive
+
+      - name: Build Release
+        run: >
+          msbuild AsyncDataSoltec.sln
+          /m
+          /t:Build
+          /p:Configuration=Release
+          /p:Platform="Any CPU"
+          /p:GenerateManifests=false
+          /p:SignManifests=false
+          /verbosity:minimal
+
+      - name: Upload release build
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: asyncDataSoltec-net48-release
+          path: asyncDataSoltec/bin/Release/
+          if-no-files-found: error
+          retention-days: 14
