@@ -73,4 +73,4 @@ Owner approved implementation under the operating assumption that Pro-Lite close
 - Dapper/database: 07-database-and-data-access.md
 - Migration (manual, jtecweb2 only): sql/001-add-seltec-metadata-columns.sql
 
-**Current status:** code and documentation are committed to the feature branch. It is not yet production-validated: Windows build, real Pro-Lite rename/recreate behavior, schema verification and migration execution remain release gates.
+**Current status:** code and documentation are committed to the feature branch. Windows Release build succeeded on GitHub Actions run `49240230990` at commit `e197087d95ba2b407510d0194e6133e27a842a91`. The Release artifact is `asyncDataSoltec-net48-release` (artifact ID `16728806754`). Debug build, real Pro-Lite rename/recreate behavior, source ID type/schema verification, migration execution and production soak test remain release gates.

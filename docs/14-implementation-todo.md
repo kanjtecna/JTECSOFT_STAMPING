@@ -13,7 +13,7 @@ Tài liệu này theo dõi implementation trên nhánh `feature/stamping-rename-
 - [x] Source V2 đã được kiểm tra: ParseBinFile đọc trực tiếp FileShare.ReadWrite, không có CopyStableFile/FilesAreEqual/ReadExactly; không mô tả các hàm đó là code V2 hiện hữu.
 - [ ] Nghiệm thu hành vi Soltec thực tế: đóng file, cho phép rename, tạo lại temp.bin và không ghi tiếp vào generation đã rename.
 - [ ] Chạy migration trên jtecweb2 sau khi kiểm tra schema và kiểu ID source.
-- [ ] Build Debug/Release và integration test tại máy Soltec trước khi đưa vào sản xuất.
+- [x] Build Release .NET Framework 4.8 trên Windows GitHub Actions tại commit `e197087d95ba2b407510d0194e6133e27a842a91` (run `49240230990`, artifact `asyncDataSoltec-net48-release`).\n- [ ] Build Debug và integration/soak test tại máy Soltec trước khi đưa vào sản xuất.
 
 ## Phase 0 — Preflight/điều kiện còn mở
 
@@ -41,7 +41,7 @@ Tài liệu này theo dõi implementation trên nhánh `feature/stamping-rename-
 - [x] T1.4 Bỏ credentials hard-code khỏi DataAccess.
 - [x] T1.5 Chuyển UI unhandled exception logging sang local Logs/application-errors.log.
 - [x] T1.6 Khóa luồng asyncData và loadDat cũ vì chúng ghi vào STOCKMANAGEMENT; không cho phép batch legacy chạy.
-- [ ] T1.7 Rà source sau build để xác minh không còn active SQL write tới STOCKMANAGEMENT/DatabaseRepairPart.
+- [x] T1.7 Rà source sau build: legacy batch/loadDat paths đã bị khóa; không còn active SQL write tới STOCKMANAGEMENT/DatabaseRepairPart. Đây là source audit, chưa thay thế kiểm thử runtime.
 - [ ] T1.8 Cấu hình JTEC_MAIN_DATABASE bằng secret/environment variable trên máy triển khai; không lưu mật khẩu trong Git.
 - [ ] T1.9 Rotate SQL credentials từng được commit trong lịch sử repository.
 
@@ -109,10 +109,10 @@ Tài liệu này theo dõi implementation trên nhánh `feature/stamping-rename-
 - [ ] T7.6 Kiểm thử server offline, partial upload và duplicate destination.
 - [ ] T7.7 Chốt thời hạn retention/dọn dẹp Complete, InComplete, Error.
 
-## Phase 8 — Build, kiểm thử và nghiệm thu
+## Phase 8 — Build, kiểm thử và nghiệm thu\n\n- [x] T8.0 Windows CI Restore NuGet + Build Release thành công tại commit `e197087d95ba2b407510d0194e6133e27a842a91`; artifact được lưu trong Actions run `49240230990`.
 
 - [ ] T8.1 Restore NuGet và build Debug .NET Framework 4.8.
-- [ ] T8.2 Build Release .NET Framework 4.8.
+- [x] T8.2 Build Release .NET Framework 4.8 qua Windows CI thành công (run `49240230990`).
 - [ ] T8.3 Test file binary hợp lệ, empty, truncated, wrong header, wrong version, CRC mismatch.
 - [ ] T8.4 Test rename khi Soltec đóng file và khi file đang mở.
 - [ ] T8.5 Test rename rồi thao tác tiếp trên Pro-Lite; xác nhận temp.bin được tạo lại.
@@ -122,7 +122,7 @@ Tài liệu này theo dõi implementation trên nhánh `feature/stamping-rename-
 - [ ] T8.9 Test CSV retry và server archive retry.
 - [ ] T8.10 Kill/restart tại các thời điểm sau rename, sau SQL, sau CSV và trong upload.
 - [ ] T8.11 So sánh record count với V1 trên cùng golden fixture.
-- [ ] T8.12 Xác minh không có active SQL write ngoài jtecweb2.
+- [x] T8.12 Source audit xác nhận active application SQL write chỉ đi qua connection factory giới hạn jtecweb2; cần xác minh DB runtime khi triển khai.
 - [ ] T8.13 Chạy soak test trong ca sản xuất thử có giám sát.
 
 ## Cấu hình triển khai
