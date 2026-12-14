@@ -13,7 +13,7 @@
     <Deterministic>true</Deterministic>
     <IsWebBootstrapper>false</IsWebBootstrapper>
     <TargetFrameworkProfile />
-    <PublishUrl>\\192.168.207.6\jtecdata\JTEC_PD_PROGAM\TUIT\1.Project\toolJtechn\asyncDataSoltec\bin\Debug\</PublishUrl>
+    <PublishUrl>\\192.168.160.30\software\JTECSOFT\JTEC-WEB\DataSoltec_new\</PublishUrl>
     <Install>true</Install>
     <InstallFrom>Unc</InstallFrom>
     <UpdateEnabled>false</UpdateEnabled>
@@ -25,7 +25,7 @@
     <MapFileExtensions>true</MapFileExtensions>
     <CreateWebPageOnPublish>true</CreateWebPageOnPublish>
     <WebPage>publish.htm</WebPage>
-    <ApplicationRevision>4</ApplicationRevision>
+    <ApplicationRevision>5</ApplicationRevision>
     <ApplicationVersion>1.0.0.%2a</ApplicationVersion>
     <UseApplicationTrust>false</UseApplicationTrust>
     <PublishWizardCompleted>true</PublishWizardCompleted>
@@ -51,10 +51,10 @@
     <WarningLevel>4</WarningLevel>
   </PropertyGroup>
   <PropertyGroup>
-    <ManifestCertificateThumbprint>4FC177E138DF0F6DBBEFB0B93E6A48FB2B7D1D25</ManifestCertificateThumbprint>
+    <ManifestCertificateThumbprint>BB63E51A854F6565C510ACA6B5D93D663D05A750</ManifestCertificateThumbprint>
   </PropertyGroup>
   <PropertyGroup>
-    <ManifestKeyFile>asyncDataSoltec_TemporaryKey.pfx</ManifestKeyFile>
+    <ManifestKeyFile>asyncDataSoltec_1_TemporaryKey.pfx</ManifestKeyFile>
   </PropertyGroup>
   <PropertyGroup>
     <GenerateManifests>true</GenerateManifests>
@@ -106,6 +106,7 @@
       <DependentUpon>Resources.resx</DependentUpon>
       <DesignTime>True</DesignTime>
     </Compile>
+    <None Include="asyncDataSoltec_1_TemporaryKey.pfx" />
     <None Include="asyncDataSoltec_TemporaryKey.pfx" />
     <Content Include="config.ini">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>

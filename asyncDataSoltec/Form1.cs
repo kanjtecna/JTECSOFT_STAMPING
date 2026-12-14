@@ -1,4 +1,5 @@
-﻿using System;
+using Newtonsoft.Json;
+using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Configuration;
@@ -11,7 +12,7 @@ using System.Net.NetworkInformation;
 using System.Text;
 using System.Threading.Tasks;
 using System.Windows.Forms;
-using Newtonsoft.Json;
+using static asyncDataSoltec.Form1;
 
 namespace asyncDataSoltec
 {
@@ -279,8 +280,20 @@ namespace asyncDataSoltec
             foreach (Record_st item in distinctSet)
             {
                 string jsonString = JsonConvert.SerializeObject(item, Formatting.Indented);
+
+
+                DataTable GetDataCheckList = new DataTable();
+
+                GetDataCheckList = ac.RunQuery("SELECT TOP (1) ID ,[MemberInput]   ,[NumberLot]  ,[CodeProduct],[NumberCable]  ,[TypeCable] FROM [SmartManagement].[dbo].[Control_ProgramStamping_Status] where [Machine] = '" + Machine + "' ORDER BY ID DESC");
+                string idstatus = GetDataCheckList.Rows[0]["ID"].ToString();
+                string MemberInput = GetDataCheckList.Rows[0]["MemberInput"].ToString();
+                string NumberLot = GetDataCheckList.Rows[0]["NumberLot"].ToString();
+                string CodeProduct = GetDataCheckList.Rows[0]["CodeProduct"].ToString();
+                string NumberCable = GetDataCheckList.Rows[0]["NumberCable"].ToString();
+                string TypeCable = GetDataCheckList.Rows[0]["TypeCable"].ToString();
+
                 string InsertData = string.Format(
-                    "INSERT INTO  [STOCKMANAGEMENT].[dbo].[ReportSeltec_DAP] ([data],[machine],[warning],[good],[bad],[peak],[meas],[T1],[T2],[T3],[TD],[shift],[data_date],[no],[created_at]) VALUES ('{0}','{1}','{2}','{3}','{4}','{5}','{6}','{7}','{8}','{9}','{10}','{11}','{12}','{13}','{14}');",
+                    "INSERT INTO  [jtecweb2].[dbo].[temp_report_seltec_dap] ([data],[machine],[warning],[good],[bad],[peak],[meas],[T1],[T2],[T3],[TD],[shift],[data_date],[no],[created_at]) VALUES ('{0}','{1}','{2}','{3}','{4}','{5}','{6}','{7}','{8}','{9}','{10}','{11}','{12}','{13}','{14}','{15}','{16}','{17}','{18}','{19}','{20}');",
                     jsonString,
                     Machine,
                     item._warning.ToString(),
@@ -295,8 +308,34 @@ namespace asyncDataSoltec
                     item._shift.ToString(),
                     now,
                     item._no,
-                    item._date
+                    item._date,
+                    idstatus,
+                    MemberInput,
+                    NumberLot,
+                    CodeProduct,
+                    NumberCable,
+                    TypeCable
                 );
+
+
+                //string InsertData = string.Format(
+                //    "INSERT INTO  [STOCKMANAGEMENT].[dbo].[ReportSeltec_DAP] ([data],[machine],[warning],[good],[bad],[peak],[meas],[T1],[T2],[T3],[TD],[shift],[data_date],[no],[created_at]) VALUES ('{0}','{1}','{2}','{3}','{4}','{5}','{6}','{7}','{8}','{9}','{10}','{11}','{12}','{13}','{14}');",
+                //    jsonString,
+                //    Machine,
+                //    item._warning.ToString(),
+                //    item._good.ToString(),
+                //    item._bad.ToString(),
+                //    item._peak.ToString(),
+                //    item._meas.ToString(),
+                //    item._T1.ToString(),
+                //    item._T2.ToString(),
+                //    item._T3.ToString(),
+                //    item._TD.ToString(),
+                //    item._shift.ToString(),
+                //    now,
+                //    item._no,
+                //    item._date
+                //);
                 ac.RunQuery(InsertData);
             }
 
@@ -661,8 +700,19 @@ namespace asyncDataSoltec
                     //_list.Add(record_st);
                     string jsonString = JsonConvert.SerializeObject(record_st, Formatting.Indented);
                     DateTime now = DateTime.Now;
+
+                    DataTable GetDataCheckList = new DataTable();
+
+                    GetDataCheckList = ac.RunQuery("SELECT TOP (1) ID ,[MemberInput]   ,[NumberLot]  ,[CodeProduct],[NumberCable]  ,[TypeCable] FROM [SmartManagement].[dbo].[Control_ProgramStamping_Status] where [Machine] = '" + Machine + "' ORDER BY ID DESC");
+                    string idstatus = GetDataCheckList.Rows[0]["ID"].ToString();
+                    string MemberInput = GetDataCheckList.Rows[0]["MemberInput"].ToString();
+                    string NumberLot = GetDataCheckList.Rows[0]["NumberLot"].ToString();
+                    string CodeProduct = GetDataCheckList.Rows[0]["CodeProduct"].ToString();
+                    string NumberCable = GetDataCheckList.Rows[0]["NumberCable"].ToString();
+                    string TypeCable = GetDataCheckList.Rows[0]["TypeCable"].ToString();
+
                     string InsertData = string.Format(
-                        "INSERT INTO  [STOCKMANAGEMENT].[dbo].[temp_report_seltec_dap] ([data],[machine],[warning],[good],[bad],[peak],[meas],[T1],[T2],[T3],[TD],[shift],[data_date],[no],[created_at]) VALUES ('{0}','{1}','{2}','{3}','{4}','{5}','{6}','{7}','{8}','{9}','{10}','{11}','{12}','{13}','{14}');",
+                        "INSERT INTO  [jtecweb2].[dbo].[temp_report_seltec_dap] ([data],[machine],[warning],[good],[bad],[peak],[meas],[T1],[T2],[T3],[TD],[shift],[data_date],[no],[created_at]) VALUES ('{0}','{1}','{2}','{3}','{4}','{5}','{6}','{7}','{8}','{9}','{10}','{11}','{12}','{13}','{14}','{15}','{16}','{17}','{18}','{19}','{20}');",
                         jsonString,
                         Machine,
                         record_st._warning.ToString(),
@@ -677,7 +727,13 @@ namespace asyncDataSoltec
                         record_st._shift.ToString(),
                         now,
                         record_st._no,
-                        record_st._date
+                        record_st._date,
+                        idstatus,
+                        MemberInput,
+                        NumberLot,
+                        CodeProduct,
+                        NumberCable,
+                        TypeCable
                     );
                     ac.RunQuery(InsertData);
                     continue;
