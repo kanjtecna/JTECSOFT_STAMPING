@@ -1,7 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.ComponentModel;
-using System.Configuration;
 using System.Data;
 using System.Diagnostics;
 using System.Drawing;
@@ -48,12 +47,7 @@ namespace asyncDataSoltec
             if (String.IsNullOrWhiteSpace(csvPath))
                 csvPath = Path.Combine(localDataPath, "CSV");
 
-            string connectionString = Environment.GetEnvironmentVariable("JTEC_MAIN_DATABASE");
-            if (String.IsNullOrWhiteSpace(connectionString))
-            {
-                ConnectionStringSettings settings = ConfigurationManager.ConnectionStrings["MainDatabase"];
-                connectionString = settings == null ? null : settings.ConnectionString;
-            }
+            string connectionString = DataAccess.GetMainConnectionString();
 
             int stableSamples;
             if (!Int32.TryParse(config.Get("stable_samples"), out stableSamples))

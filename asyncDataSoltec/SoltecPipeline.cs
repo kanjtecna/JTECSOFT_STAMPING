@@ -65,10 +65,7 @@ namespace asyncDataSoltec
                 throw new InvalidOperationException(
                     "Thiếu MainDatabase. Hãy cấu hình biến môi trường JTEC_MAIN_DATABASE hoặc connectionStrings/MainDatabase.");
 
-            var builder = new SqlConnectionStringBuilder(connectionString);
-            if (!String.Equals(builder.InitialCatalog, "jtecweb2", StringComparison.OrdinalIgnoreCase))
-                throw new InvalidOperationException(
-                    "Từ chối khởi chạy: MainDatabase phải có Initial Catalog=jtecweb2 để không ghi vào production.");
+            DataAccess.ValidateMainDatabase(connectionString);
 
             _sourcePath = Path.GetFullPath(sourcePath);
             _sourceDirectory = Path.GetDirectoryName(_sourcePath);
@@ -322,7 +319,7 @@ WHERE s.Machine = @Machine
   )
 ORDER BY s.TimeInput ASC, s.ID ASC;";
 
-            using (var connection = new SqlConnection(_connectionString))
+            using (var connection = DataAccess.CreateConnection(_connectionString))
             {
                 connection.Open();
                 return connection.Query<StampingStatusInfo>(

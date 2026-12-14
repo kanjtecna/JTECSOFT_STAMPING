@@ -1,62 +1,76 @@
 # AI Agent Guide — JTECSOFT_STAMPING
 
-Đây là trang điều hướng. Hợp đồng triển khai hiện tại nằm trong 13-approved-architecture-and-decisions.md và 14-implementation-todo.md.
+## Source of truth and branch policy
 
-## Trình tự bắt buộc
+Implementation branch: `feature/stamping-rename-first`.
+Baseline V1: `955cbb86e94de8b320980c82a3a5a8072ecb05ff`.
+Implementation commit at last handoff: `a8d117dd46e07303ba5e83bcfbe69a12935ec61d` (subsequent cleanup commits may advance this branch).
 
-1. Đọc README.md.
-2. Đọc 13-approved-architecture-and-decisions.md.
-3. Đọc 14-implementation-todo.md.
-4. Đọc file chuyên đề của task.
-5. Kiểm tra branch, commit, git status và diff.
-6. Chỉ sửa source khi owner cho phép bắt đầu implementation.
+Do not merge to main or deploy production until the release gates in `14-implementation-todo.md` pass.
 
-## Quyết định owner đã xác nhận
+Read in this order:
+1. README.md
+2. 13-approved-architecture-and-decisions.md
+3. 14-implementation-todo.md
+4. Relevant focused documentation under docs/
+5. Current branch HEAD, diff and working tree before editing.
 
-- Giữ V1: WinForms, .NET Framework 4.8.
-- Timer1 100 ms, xử lý ngay khi khởi động; không lấy chu kỳ 1 giờ của V2.
-- Dùng Dapper nhưng không nâng .NET lên 8.
-- Ghi dữ liệu thử nghiệm vào jtecweb2; không ghi STOCKMANAGEMENT production.
-- Một connection string trung tâm trỏ jtecweb2; đọc SmartManagement bằng tên database 3 phần nếu cùng SQL Server instance.
-- Metadata ghép phương án B theo từng record: latest TimeInput <= Record_st._date.
-- Chỉ thêm SVMetadataID + sáu cột SV vào dbo.temp_report_seltec_dap.
-- Machine dùng cột machine hiện hữu; không thêm SVMachine.
-- Chỉ xuất CSV; chưa Excel.
-- Không dùng CLRMD/MemoryReaderHelper.
-- Không sửa schema SmartManagement và không tạo index trên đó.
+## Approved decisions
 
-## Các ràng buộc bắt buộc
+- Keep V1 WinForms + .NET Framework 4.8.
+- Timer1 = 100 ms, explicitly set at runtime and in Designer; intake is polled immediately at startup.
+- Use Dapper with framework System.Data.SqlClient; do not upgrade to .NET 8 or Microsoft.Data.SqlClient.
+- All application SQL writes must target jtecweb2; connection factory refuses any other Initial Catalog.
+- SmartManagement is read-only and on the same SQL Server instance. Read only ID, TimeInput, MemberInput, NameMemberInput, NumberLot, CodeProduct, NumberCable, Machine.
+- Match each record against latest TimeInput <= Record_st._date; ties choose greatest source ID; never match future status.
+- If query succeeds but there is no matching status, retain the Soltec record and leave SVMetadataID + six SV values NULL. If query fails, preserve the file in InComplete and retry.
+- Add seven nullable fields only to jtecweb2.dbo.temp_report_seltec_dap: SVMetadataID + six SV fields. Source ID is stored as bigint in the current implementation; verify the actual SmartManagement.ID type can convert to bigint before running migration.
+- Machine value is Environment.MachineName and maps to existing target machine column. Do not add SVMachine.
+- Only CSV UTF-8; one CSV per renamed binary file; no Excel.
+- No writes to STOCKMANAGEMENT or DatabaseRepairPart. The old batch and direct loadDat paths are disabled.
+- No schema/index changes to SmartManagement.
 
-- Timer1 phải đặt Interval = 100 ms tường minh.
-- Timer1 100 ms chỉ theo dõi file ổn định và rename-first; worker tuần tự thực hiện parse/SQL/CSV/archive nền.
-- Rename temp.bin trong cùng thư mục thành file có timestamp + Machine + token duy nhất; chỉ xử lý file đã rename.
-- Parser dùng ReadExactly-style, validate header/record/type/CRC.
-- Metadata query batch theo khoảng thời gian file, không query từng record.
-- Transaction theo toàn file; retry idempotent.
-- SQL parameterized; connection string tập trung.
-- SQL source query lỗi: giữ snapshot và retry, không coi là no metadata.
-- Không xóa temp.bin cố định. Chỉ tiếp nhận bằng File.Move khi file ổn định, không còn writer đang mở theo FileShare guard.
-- Tất cả SQL write cũ phải được rà soát và chuyển khỏi STOCKMANAGEMENT/DatabaseRepairPart.
-- Exception logging chuyển local nếu chưa xác nhận bảng log trong jtecweb2.
+## Rename-first intake contract
 
-## Điểm còn cần xác minh
+Owner approved implementation under the operating assumption that Pro-Lite closes temp.bin after writing and creates a fresh temp.bin after the previous file is renamed.
 
-- jtecweb2 và SmartManagement có cùng SQL Server instance không.
-- dbo.ReportSeltec_DAP có tồn tại trong jtecweb2 nếu batch import còn dùng không.
-- Khi query thành công nhưng không có metadata tại record time: đề xuất lưu record với SV fields NULL và cảnh báo; cần owner chốt.
-- Soltec có tạo lại temp.bin và ngừng ghi vào generation đã rename hay không: owner yêu cầu triển khai với giả định có; phải nghiệm thu trên máy trước production.
-- CSV dùng một file cho mỗi snapshot, retry tái tạo cùng file để không append trùng.
+- Watch the fixed path configured by path_soltec.
+- Require at least two consecutive 100 ms polls with identical Length and LastWriteTimeUtc.
+- Open a guard with FileShare.Delete (do not share Read/Write), recheck length and timestamp, then File.Move within the same folder/volume to a unique name containing timestamp, Machine and GUID token.
+- Never delete or parse the file while it is named temp.bin.
+- Queue renamed generations to a single background worker; process files in order.
+- On app restart, recover renamed files and local InComplete files.
+- If Pro-Lite continues writing into the renamed generation or does not recreate temp.bin, stop production rollout and change to a tested snapshot-copy/official export mechanism.
+- 100 ms polling is not a mathematical guarantee against multiple rapid overwrites; the production soak test must compare generated generations and parsed records.
 
-## Liên kết tài liệu
+## Runtime and database setup
 
-- Architecture/decisions: 13-approved-architecture-and-decisions.md
-- TODO: 14-implementation-todo.md
-- Config: 03-configuration.md
-- Lifecycle: 04-app-lifecycle-and-ui.md
-- Snapshot: 05-automatic-file-ingestion.md
-- Binary: 06-soltec-binary-format.md
+- Configure absolute paths in config.ini.
+- Configure machine environment variable `JTEC_MAIN_DATABASE` with a connection string whose Initial Catalog is exactly `jtecweb2`; do not store the secret in Git/config/logs.
+- Confirm the SmartManagement ID source type is numeric and convertible to bigint before DBA executes `docs/sql/001-add-seltec-metadata-columns.sql`.
+- The migration is not run automatically by the app and has not been run as part of the code change.
+- Use the golden Soltec .bin fixture to test parser output; no real fixture or Windows build has yet been run by this branch handoff.
+
+## Mandatory release gates
+
+1. Restore NuGet and build Debug/Release on Windows with .NET Framework 4.8 developer pack.
+2. Test File.Move/rename on the actual Pro-Lite directory; verify Soltec recreates temp.bin and never writes to the renamed file.
+3. Test 10–20 consecutive rename/recreate cycles and a burst while the worker is busy.
+4. Verify target schema and source ID type; DBA/owner runs migration on jtecweb2.
+5. Test parser against a valid fixture, invalid/truncated binary and CRC failures.
+6. Test SQL rollback/idempotent retry, metadata tie-break and no-match NULL.
+7. Test CSV and server archive retry after process restart.
+8. Confirm no active SQL write points outside jtecweb2.
+9. Owner/production operator approves deployment and rollback plan.
+
+## Links
+
+- Architecture and decisions: 13-approved-architecture-and-decisions.md
+- Implementation TODO and release gates: 14-implementation-todo.md
+- Configuration: 03-configuration.md
+- Rename-first ingestion: 05-automatic-file-ingestion.md
+- Binary parser: 06-soltec-binary-format.md
 - Dapper/database: 07-database-and-data-access.md
-- CSV: 08-manual-import-and-update.md
-- Validation: 12-validation-and-roadmap.md
+- Migration (manual, jtecweb2 only): sql/001-add-seltec-metadata-columns.sql
 
-**Trạng thái hiện tại:** implementation đang được thực hiện trên nhánh feature/stamping-rename-first. Không có migration tự động; SQL script phải được DBA/owner kiểm tra và chạy riêng trên jtecweb2. Build và kiểm thử trên máy Soltec là gate bắt buộc trước production.
+**Current status:** code and documentation are committed to the feature branch. It is not yet production-validated: Windows build, real Pro-Lite rename/recreate behavior, schema verification and migration execution remain release gates.
